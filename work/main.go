@@ -4,6 +4,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"os"
 	"time"
@@ -14,13 +15,23 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hant"
 	"github.com/egoist/mygo/ui"
 
+	"candle/internal/appdata"
 	"candle/lang"
 	"candle/market"
 )
 
 func main() {
+	sources, err := preparePortableData()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
+	}
+	if err := appdata.Migrate(sources); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	hideAppFiles()
 	file := settingsPath()

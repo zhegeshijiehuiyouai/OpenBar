@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"candle/internal/appdata"
 	"candle/lang"
 	"candle/market"
 	"candle/trading"
@@ -43,8 +44,12 @@ func clean(s string) string {
 }
 
 func main() {
-	base, _ := os.UserConfigDir()
-	accounts := flag.String("accounts", filepath.Join(base, "OpenBar", "trading", "accounts.json"), "local credential store")
+	layout, err := appdata.Current()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	accounts := flag.String("accounts", filepath.Join(layout.Root, "trading", "accounts.json"), "local credential store")
 	out := flag.String("out", "trading-validation", "report path without extension")
 	environment := flag.String("environment", "demo", "demo or real; all checks are read-only")
 	symbol := flag.String("symbol", "BTCUSDT", "compact symbol for queries")

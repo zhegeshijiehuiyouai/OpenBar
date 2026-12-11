@@ -75,8 +75,9 @@ OpenBar 在同一个全局搜索框（<kbd>⌘K</kbd> 或直接打字）和自�
 - **A 股与港股双源机制**：优先使用东方财富（`push2his.eastmoney.com` K 线与 `push2.eastmoney.com` 报价），两台服务器独立限流冷却；当东财拒连、报错或进入冷却期时，OpenBar 自动无缝切换到腾讯行情（`web.ifzq.gtimg.cn` / `ifzq.gtimg.cn` / `qt.gtimg.cn`），保证 K 线、实时轮询、报价和品种信息不断档。东财恢复后自动回切。
 - **国内期货**：OpenBar 像天勤 TqSdk 一样，用你自己的免费[快期账号](https://www.shinnytech.com/register-intro/)登录信易科技的行情（「设置 › 数据源」）。`SHFE:au` 跟着主力合约换月（`KQ.m@SHFE.au`），`SHFE:au2606` 是具体合约；郑商所合约写 `SR605` 或 `SR2605` 都行。账号和密码原样存在 `settings.json` 里。
 - **配置与缓存位置**：
-  - 设置、自选、画线、警报与布局：Windows `%APPDATA%\OpenBar\settings.json`，macOS `~/Library/Application Support/OpenBar/settings.json`。
-  - 图标与清单缓存：Windows `%LOCALAPPDATA%\OpenBar`，macOS `~/Library/Caches/OpenBar`。
+  - 此个人版本将设置、自选、画线、警报、布局、窗口状态及交易账户统一保存在程序旁的 `appdata/`。macOS 下位于 `OpenBar.app` 旁边。
+  - 图标、标的清单和框架缓存位于 `appdata/cache/`，日志位于 `appdata/logs/`，临时文件位于 `appdata/tmp/`。程序目录必须可写。
+  - 首次启动会复制并校验原有 OpenBar 和 Candle 数据，成功后删除旧应用数据目录。已有便携配置优先，内容不同的旧文件保存在 `appdata/legacy/`，不会覆盖丢失。
 
 </details>
 
@@ -253,7 +254,7 @@ VWAP、`timeframe.change("D")` 等按交易日计算的规则：加密货币按 
 
 ### 自定义 Pine Script 指标目录与能力边界
 
-指标文件夹位于设置旁（Windows `%APPDATA%\OpenBar\indicators`，macOS `~/Library/Application Support/OpenBar/indicators`），一个 `.pine` 文件即一个独立指标或策略：
+指标文件夹位于程序旁的 `appdata/indicators/`，macOS 下位于 `OpenBar.app` 旁的 `appdata/indicators/`，一个 `.pine` 文件即一个独立指标或策略：
 
 - **热加载与 AI 友好**：OpenBar 每 1.5 秒监听一次指标文件夹，新增或修改 `.pine` 自动生效并带语法检查；目录内附带 `README.md` 与 `_status.json`，方便让 Coding Agent 直接生成并校验自定义指标与策略。
 - **已支持语法**：`indicator` / `study`、`strategy()`（`strategy.entry`、`strategy.close`、`strategy.close_all`、`strategy.exit`、`strategy.cancel`、`strategy.cancel_all`、仓位/手续费/滑点/按加仓 ID 独立平仓及 `strategy.*` 绩效变量）、`input.*`、`var`、`:=`、`if` / `for` / `while` / `switch`、自定义函数、自定义类型（`type`）与方法（`method`）、`x[n]`、`ta.*`、`math.*`、`color.*`、`plot`、`hline`、`fill`、`bgcolor`、`plotshape`、`plotchar`、`plotarrow`、数组（`array.*`）、`label`、`line`、`box`（`new`、`delete`、`copy`、`get_*`、`set_*`、延伸、箭头、对齐、`max_*_count`）、`linefill`、`chart.point`，以及本品种更大周期的 `request.security`（支持 lookahead、gaps 和多值元组）。

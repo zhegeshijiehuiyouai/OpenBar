@@ -3,3 +3,5 @@ outputs/
 *.exe
 .DS_Store
 work/candle
+/appdata/
+/work/appdata/

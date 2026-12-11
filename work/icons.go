@@ -24,6 +24,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
+	"candle/internal/appdata"
 	"candle/lang"
 	"candle/market"
 )
@@ -31,9 +32,9 @@ import (
 // The coins' icons go beside their names: in the watchlist, the search, the
 // top bar and the legend. Binance's website lists them (market.Binance.Icons),
 // and the list and the icons are kept in the cache folder, so each is
-// fetched once: ~/Library/Caches/OpenBar on macOS, %LOCALAPPDATA%\OpenBar on
-// Windows. Until a coin's icon is in, or when it has none, or binance.com is
-// out of reach (it takes a proxy from mainland China), its first letter on a
+// fetched once in appdata/cache beside the executable. Until a coin's icon
+// is in, or when it has none, or binance.com is out of reach (it takes a proxy
+// from mainland China), its first letter on a
 // disc stands in.
 
 const (
@@ -77,11 +78,11 @@ func newIcons(dir string, list func(context.Context) (map[string]string, error),
 
 // iconDir is the cache folder for the icons, "" when there is none.
 func iconDir() string {
-	dir, err := os.UserCacheDir()
+	layout, err := appdata.Current()
 	if err != nil {
 		return ""
 	}
-	return appDir(dir)
+	return layout.Cache
 }
 
 // loadIcons reads the list of icons from the cache folder or, a week old or
