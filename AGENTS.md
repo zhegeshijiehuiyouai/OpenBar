@@ -2,6 +2,30 @@
 
 OpenBar is a native Go + MyGo desktop charting app (`work/` is the Go module root).
 
+## Personal fork workflow
+
+This checkout maintains the owner's custom version. Apply these rules before every task and before committing.
+
+- Keep `origin` pointed at `https://github.com/zhegeshijiehuiyouai/OpenBar.git` and `upstream` at `https://github.com/margbug01/OpenBar.git`. Push only to `origin`.
+- Make all local code, documentation, and workflow changes on `personal`. Use `main` only to fast-forward to `upstream/main`. Never put personal commits on `main`.
+- At the start of every task, read `git status --short --branch` and run `pwsh -NoProfile -File tools/personal-workflow.ps1`. The check fetches upstream and requires `personal` to contain the fetched `upstream/main`.
+- If upstream is ahead and the working tree is clean, run `pwsh -NoProfile -File tools/personal-workflow.ps1 -Sync` before editing. It fast-forwards `main` and merges it into `personal`, preserving personal commits.
+- Preserve unfinished work. If the working tree is dirty, report the upstream gap and finish or checkpoint the existing work before merging. Do not discard changes, silently stash, reset, or force-push.
+- If fetching fails, report that upstream freshness could not be verified. Never describe a cached remote reference as current. Resolve merge conflicts on `personal`, retaining both upstream behavior and the owner's customizations.
+- Install the commit guard outside the working tree so it also blocks commits on `main`, which has no personal workflow files. Run the following PowerShell commands once in each new clone and after changing `.githooks/pre-commit`. Keep the guard enabled.
+
+  ```powershell
+  $guardDir = Join-Path (git rev-parse --path-format=absolute --git-common-dir) "personal-hooks"
+  New-Item -ItemType Directory -Force -Path $guardDir | Out-Null
+  Copy-Item -LiteralPath .githooks/pre-commit -Destination (Join-Path $guardDir "pre-commit") -Force
+  git config --local core.hooksPath ($guardDir.Replace([char]92, [char]47))
+  ```
+
+  The guard blocks commits outside `personal`, failed upstream fetches, and personal commits that omit fetched upstream changes.
+- After integrating upstream changes, run the applicable tests, `go vet`, and a Windows build. Before installing a new binary, verify its startup. Report the checked upstream commit, current branch, and any remaining conflicts or unverified checks.
+- Save reviewed personal commits with `git push -u origin personal`. Update the fork's upstream mirror with `git push origin main:main` after its fast-forward. Never publish a custom build over the official upstream release.
+- For concurrent tasks, use separate worktrees with `codex/` task branches based on `personal`. Do not commit there. Integrate reviewed edits into `personal` and commit there so the branch guard remains effective.
+
 ## Default Workflow: Use `pstack` (`poteto-mode`)
 
 Before exploring code, fixing issues, reviewing PRs, or writing features, load the **`pstack`** (`poteto-mode`) skill and use it as the primary method to analyze and solve the task.

@@ -1,0 +1,11 @@
+#!/bin/sh
+branch=$(git symbolic-ref --quiet --short HEAD) || {
+    echo 'Commit rejected: switch to branch personal before committing.' >&2
+    exit 1
+}
+if [ "$branch" != personal ]; then
+    echo 'Commit rejected: switch to branch personal before committing.' >&2
+    exit 1
+fi
+root=$(git rev-parse --show-toplevel) || exit $?
+exec pwsh -NoProfile -File "$root/tools/personal-workflow.ps1"
