@@ -204,7 +204,9 @@ func BenchmarkKlineCacheHistory(b *testing.B) {
 		b.Fatal(err)
 	}
 	a := testApp()
-	f := &cachedBarFeed{Feed: a.bin, cache: &klineCache{}, root: root, identity: key}
+	cache := &klineCache{}
+	cache.configure(root, map[string]bool{key.Symbol: true})
+	f := &cachedBarFeed{Feed: a.bin, cache: cache, root: root, identity: key}
 	ctx := context.Background()
 	end := bars[40_000].T - 1
 	if _, err := f.Klines(ctx, key.Symbol, key.Interval, end, 1000); err != nil {
@@ -237,7 +239,9 @@ func TestKlineCacheMemoryHonorsReplacementAndPageOwnership(t *testing.T) {
 	}
 	write()
 	a := testApp()
-	f := &cachedBarFeed{Feed: a.bin, cache: &klineCache{}, root: root, identity: key}
+	cache := &klineCache{}
+	cache.configure(root, map[string]bool{key.Symbol: true})
+	f := &cachedBarFeed{Feed: a.bin, cache: cache, root: root, identity: key}
 	end := bars[2000].T - 1
 	page := func() []market.Bar {
 		t.Helper()

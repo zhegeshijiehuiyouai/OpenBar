@@ -149,6 +149,7 @@ func (a *application) takeBundle(b configBundle, s settings) error {
 		a.on(c, a.park)
 	}
 	a.set = machineOwn(s, a.set)
+	a.syncKlinePolicy()
 	// A bundle holds the one chart area: its charts are the one tab.
 	a.set.Tab, a.set.Tabs = 0, nil
 	a.set.Tabs = tabsOf(a.set)

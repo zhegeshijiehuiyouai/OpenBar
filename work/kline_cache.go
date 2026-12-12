@@ -41,6 +41,8 @@ type klineSnapshot struct {
 }
 
 type klineCache struct {
+	disk   sync.Mutex
+	policy klineCachePolicy
 	mu     sync.Mutex
 	locks  map[string]*sync.Mutex
 	known  map[string]bool
@@ -77,6 +79,7 @@ type cachedBarFeed struct {
 	cache    *klineCache
 	root     string
 	identity klineCacheKey
+	ticket   klineCacheTicket
 }
 
 func (a *application) klineProfile(sym string) (source, kind, profile string) {
@@ -167,6 +170,11 @@ func (c *klineCache) lock(key string) *sync.Mutex {
 }
 
 func (c *klineCache) has(key klineCacheKey, root string) bool {
+	c.disk.Lock()
+	defer c.disk.Unlock()
+	if e := c.policy.entries[key.group()]; !c.policy.members[key.Symbol] && !e.Deadline.IsZero() && !c.nowLocked().Before(e.Deadline) {
+		return false
+	}
 	file := key.path(root)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -181,6 +189,8 @@ func (c *klineCache) has(key klineCacheKey, root string) bool {
 }
 
 func (c *klineCache) wasCached(key klineCacheKey, root string) bool {
+	c.disk.Lock()
+	defer c.disk.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.known[key.path(root)]
@@ -204,6 +214,12 @@ func readKlineSnapshot(file string, key klineCacheKey) (klineSnapshot, bool) {
 }
 
 func (c *klineCache) read(file string, key klineCacheKey) (klineSnapshot, bool) {
+	c.disk.Lock()
+	defer c.disk.Unlock()
+	return c.readLocked(file, key, c.policy.members[key.Symbol])
+}
+
+func (c *klineCache) readLocked(file string, key klineCacheKey, trim bool) (klineSnapshot, bool) {
 	info, err := os.Stat(file)
 	c.mu.Lock()
 	recent := c.recent
@@ -220,8 +236,8 @@ func (c *klineCache) read(file string, key klineCacheKey) (klineSnapshot, bool) 
 	}
 	snapshot, ok := readKlineSnapshot(file, key)
 	if ok {
-		if info.Size() > c.maxBytes() {
-			if trimmed, saved := c.store(file, snapshot); saved {
+		if trim && info.Size() > c.maxBytes() {
+			if trimmed, saved := c.storeLocked(file, snapshot); saved {
 				return trimmed, true
 			}
 		}
@@ -295,7 +311,7 @@ func (f *cachedBarFeed) InitialKlines(ctx context.Context, symbol, interval stri
 		file := key.path(f.root)
 		lock := f.cache.lock(file)
 		lock.Lock()
-		snapshot, ok := f.cache.read(file, key)
+		snapshot, ok := f.read(key)
 		var bars []market.Bar
 		if ok {
 			bars = cachedLatest(snapshot, limit)
@@ -321,17 +337,19 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 	if limit <= 0 || f.root == "" {
 		return f.Feed.Klines(ctx, symbol, interval, end, limit)
 	}
+	request := *f
+	request.ticket.Symbol = f.cache.ticket(f.identity.group()).Symbol
+	f = &request
 	key := f.identity
 	key.Symbol, key.Interval = symbol, interval
 	file := key.path(f.root)
 	lock := f.cache.lock(file)
 	lock.Lock()
 	defer lock.Unlock()
-	snapshot, ok := f.cache.read(file, key)
+	snapshot, ok := f.read(key)
 	if end > 0 {
 		if ok {
 			if bars := cachedPage(snapshot, end, limit); bars != nil {
-				f.cache.markKnown(file)
 				return bars, nil
 			}
 		}
@@ -339,7 +357,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 		if err != nil {
 			return nil, err
 		}
-		f.save(file, key, snapshot, ok, got, end, limit)
+		f.save(file, key, got, end, limit)
 		return got, nil
 	}
 	if ok {
@@ -356,7 +374,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 					return cached, nil
 				}
 				if len(got) == limit && validCacheBars(got) && got[0].T <= cached[len(cached)-1].T && got[len(got)-1].T >= cached[len(cached)-1].T {
-					f.save(file, key, snapshot, true, got, 0, limit)
+					f.save(file, key, got, 0, limit)
 					merged, _ := mergeKlines(snapshot.Bars, got)
 					return slices.Clone(merged[len(merged)-min(limit, len(merged)):]), nil
 				}
@@ -373,7 +391,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 				return cached, nil
 			}
 			if len(probe) == 2 && (probe[0].T == cached[len(cached)-1].T || probe[1].T == cached[len(cached)-1].T) && validCacheBars(probe) {
-				f.save(file, key, snapshot, true, probe, 0, 2)
+				f.save(file, key, probe, 0, 2)
 				merged, _ := mergeKlines(snapshot.Bars, probe)
 				return slices.Clone(merged[len(merged)-min(limit, len(merged)):]), nil
 			}
@@ -383,7 +401,7 @@ func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end
 	if err != nil {
 		return nil, err
 	}
-	f.save(file, key, snapshot, ok, got, 0, limit)
+	f.save(file, key, got, 0, limit)
 	return got, nil
 }
 
@@ -410,10 +428,27 @@ func cachedLatest(snapshot klineSnapshot, limit int) []market.Bar {
 	return slices.Clone(snapshot.Bars[start:])
 }
 
-func (f *cachedBarFeed) save(file string, key klineCacheKey, snapshot klineSnapshot, ok bool, got []market.Bar, end int64, limit int) {
-	if !validCacheBars(got) {
+func (f *cachedBarFeed) save(file string, key klineCacheKey, got []market.Bar, end int64, limit int) {
+	if len(got) == 0 || !validCacheBars(got) {
 		return
 	}
+	c := f.cache
+	c.disk.Lock()
+	if !c.ticketValidLocked(key.group(), f.ticket) || !c.policy.members[key.Symbol] || c.policy.err != nil {
+		c.disk.Unlock()
+		return
+	}
+	if err := safeKlinePath(f.root, file); err != nil {
+		c.policy.err = err
+		c.disk.Unlock()
+		return
+	}
+	if !c.admitLocked(key.group()) {
+		c.disk.Unlock()
+		return
+	}
+	c.disk.Unlock()
+	snapshot, ok := c.readLocked(file, key, false)
 	if !ok {
 		snapshot = klineSnapshot{Version: klineCacheVersion, Key: key}
 	}
@@ -427,7 +462,19 @@ func (f *cachedBarFeed) save(file string, key klineCacheKey, snapshot klineSnaps
 			snapshot.Coverage = mergeKlineCoverage(snapshot.Coverage, klineCoverage{From: got[0].T, To: to})
 		}
 	}
-	f.cache.store(file, snapshot)
+	snapshot, data, err := boundedKlineSnapshot(snapshot, c.maxBytes())
+	if err != nil {
+		return
+	}
+	c.disk.Lock()
+	defer c.disk.Unlock()
+	if !c.ticketValidLocked(key.group(), f.ticket) || !c.policy.members[key.Symbol] || c.policy.err != nil {
+		return
+	}
+	if int64(len(data)) > c.maxBytes() {
+		return
+	}
+	c.writeLocked(file, snapshot, data)
 }
 
 func boundedKlineSnapshot(snapshot klineSnapshot, limit int64) (klineSnapshot, []byte, error) {
@@ -468,10 +515,20 @@ func boundedKlineSnapshot(snapshot klineSnapshot, limit int64) (klineSnapshot, [
 }
 
 func (c *klineCache) store(file string, snapshot klineSnapshot) (klineSnapshot, bool) {
+	c.disk.Lock()
+	defer c.disk.Unlock()
+	return c.storeLocked(file, snapshot)
+}
+
+func (c *klineCache) storeLocked(file string, snapshot klineSnapshot) (klineSnapshot, bool) {
 	snapshot, data, err := boundedKlineSnapshot(snapshot, c.maxBytes())
 	if err != nil {
 		return snapshot, false
 	}
+	return c.writeLocked(file, snapshot, data)
+}
+
+func (c *klineCache) writeLocked(file string, snapshot klineSnapshot, data []byte) (klineSnapshot, bool) {
 	if atomicKlineWrite(file, data) == nil {
 		if info, err := os.Stat(file); err == nil {
 			c.mu.Lock()

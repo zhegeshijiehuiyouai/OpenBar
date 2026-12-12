@@ -144,6 +144,7 @@ func TestKlineCacheLowerLimitTrimsExistingFileAndMemory(t *testing.T) {
 	root := t.TempDir()
 	file := key.path(root)
 	cache := &klineCache{}
+	cache.configure(root, map[string]bool{key.Symbol: true})
 	if _, ok := cache.store(file, snapshot); !ok {
 		t.Fatal("could not seed legacy cache")
 	}
@@ -186,6 +187,7 @@ func TestKlineCacheLowerLimitTrimsExistingFileAndMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened := &klineCache{}
+	reopened.configure(root, map[string]bool{key.Symbol: true})
 	reopened.setLimitMB(1)
 	if !slices.Equal(read(reopened).Bars, trimmed.Bars) {
 		t.Fatal("legacy first access and live limit change trim differently")

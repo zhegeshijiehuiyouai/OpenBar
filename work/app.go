@@ -98,31 +98,33 @@ type application struct {
 	clock                                 int64   // Binance's clock minus this machine's, ms
 
 	// The watchlist and the search.
-	infos     map[string]market.Symbol
-	quotes    map[string]market.Ticker
-	all       []market.Ticker
-	allState  int             // 0 not asked, 1 loading, 2 loaded, 3 failed
-	perps     []market.Ticker // every perpetual, for the search
-	perpState int             // as allState
-	others    []market.Ticker // the other exchanges' markets, for the search
-	funding   market.Funding  // the perpetual on the chart's, once in
-	fundingOf string          // whose funding is in funding
-	query     string          // what is typed in the search box
-	qb        searchBox       // the box's caret, selection and composition
-	stopWatch context.CancelFunc
-	icons     icons // the coins' icons
-	klines    klineCache
-	usFound   map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
-	usNames   map[string]string              // the stocks' names, from those answers
-	usAsking  string                         // the query being asked
-	zhFound   map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
-	zhNames   map[string]string              // the US stocks' Chinese names, from those answers
-	zhAsking  string                         // the query being asked
-	usList    []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
-	usByID    map[string]int                 // where in usList each ID is
-	usLoading bool
-	usFailed  time.Time // when the list last did not come
-	usFetch   func(context.Context) ([]byte, error)
+	infos          map[string]market.Symbol
+	quotes         map[string]market.Ticker
+	all            []market.Ticker
+	allState       int             // 0 not asked, 1 loading, 2 loaded, 3 failed
+	perps          []market.Ticker // every perpetual, for the search
+	perpState      int             // as allState
+	others         []market.Ticker // the other exchanges' markets, for the search
+	funding        market.Funding  // the perpetual on the chart's, once in
+	fundingOf      string          // whose funding is in funding
+	query          string          // what is typed in the search box
+	qb             searchBox       // the box's caret, selection and composition
+	stopWatch      context.CancelFunc
+	icons          icons // the coins' icons
+	klines         klineCache
+	stopKlineCache context.CancelFunc
+	klineView      klineCacheView
+	usFound        map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
+	usNames        map[string]string              // the stocks' names, from those answers
+	usAsking       string                         // the query being asked
+	zhFound        map[string][]market.Instrument // what Eastmoney's search found for queries in Chinese, by query
+	zhNames        map[string]string              // the US stocks' Chinese names, from those answers
+	zhAsking       string                         // the query being asked
+	usList         []market.Instrument            // the US stocks and ETFs, from Nasdaq's list
+	usByID         map[string]int                 // where in usList each ID is
+	usLoading      bool
+	usFailed       time.Time // when the list last did not come
+	usFetch        func(context.Context) ([]byte, error)
 	// oandaList are the markets the OANDA account has, read with its token;
 	// oandaKinds is the section of the search each is filed under.
 	oandaList    []market.Instrument
@@ -412,6 +414,7 @@ func maxDrawingID(all map[string][]drawing) (id int64) {
 }
 
 func (a *application) start() {
+	a.startKlineCache()
 	// A day-old price step is still right. Load them before the charts and
 	// the quotes start so neither asks the exchange for symbols we know.
 	if refresh := a.loadSymbolInfoCache(); len(refresh) > 0 {
@@ -457,6 +460,9 @@ func (a *application) openTab(t *tab) {
 
 // shutdown cancels background scans, compare streams, order book polling, and the local API server when the window closes.
 func (a *application) shutdown() {
+	if a.stopKlineCache != nil {
+		a.stopKlineCache()
+	}
 	for _, cl := range a.allCells() {
 		a.on(cl, a.park)
 	}
@@ -505,6 +511,7 @@ func (a *application) refreshQuoteContext() {
 // dialog is open the chart is saved as it was: what the dialog shows is
 // 确认's to keep.
 func (a *application) save() {
+	a.syncKlinePolicy()
 	a.syncIndicatorAlerts()
 	if a.chartContext != nil {
 		a.refreshQuoteContext()
@@ -593,17 +600,22 @@ func (a *application) open(sym, iv string) {
 	}
 	key := a.feedKey(sym, iv)
 	cacheDeleted := false
+	var cacheGroup uint64
 	if a.icons.dir != "" {
 		source, kind, profile := a.klineProfile(sym)
 		cacheKey := klineCacheKey{Source: source, Market: kind, Symbol: sym, Interval: intradayOf(iv), Profile: profile}
 		root := filepath.Join(a.icons.dir, "klines")
 		cacheDeleted = a.klines.wasCached(cacheKey, root) && !a.klines.has(cacheKey, root)
+		cacheGroup = a.klines.ticket(cacheKey.group()).Group
+		if existing := a.feeds[key]; existing != nil && existing.cacheGroup != cacheGroup {
+			cacheDeleted = true
+		}
 	}
 	if !cacheDeleted && a.joinFeed(key) {
 		return
 	}
 	ctx, stop := context.WithCancel(context.Background())
-	f := &sharedFeed{key: key, stop: stop, cells: []*cell{a.cell}}
+	f := &sharedFeed{key: key, stop: stop, cells: []*cell{a.cell}, cacheGroup: cacheGroup}
 	a.feeds[key], a.share = f, f
 	feed := a.barFeed(sym)
 	_, known := a.infos[sym]
@@ -1503,9 +1515,11 @@ func (a *application) feedOf(sym string) market.Feed {
 func (a *application) barFeed(sym string) market.Feed {
 	f := a.barFeedOf(sym)
 	if a.icons.dir != "" {
+		a.syncKlinePolicy()
 		a.klines.setLimitMB(a.set.KlineCacheMB)
 		source, kind, profile := a.klineProfile(sym)
-		f = &cachedBarFeed{Feed: f, cache: &a.klines, root: filepath.Join(a.icons.dir, "klines"), identity: klineCacheKey{Source: source, Market: kind, Symbol: sym, Profile: profile}}
+		key := klineCacheKey{Source: source, Market: kind, Symbol: sym, Profile: profile}
+		f = &cachedBarFeed{Feed: f, cache: &a.klines, root: filepath.Join(a.icons.dir, "klines"), identity: key, ticket: a.klines.ticket(key.group())}
 	}
 	return intradayFeedOf(f, a.interval)
 }

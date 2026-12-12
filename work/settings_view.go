@@ -43,6 +43,7 @@ var settingsPages = []struct {
 	{"图表", chartIcon, (*application).chartPage, true},
 	{"坐标", scaleIcon, (*application).scalesPage, true},
 	{"数据源", dataIcon, (*application).dataPage, false},
+	{"缓存管理", dataIcon, (*application).klineCachePage, false},
 	{"本地接口", apiIcon, (*application).apiPage, false},
 	{"同步", syncIcon, (*application).syncPage, false},
 	{"交易", tradeIcon, (*application).tradePage, false},
@@ -53,6 +54,7 @@ var settingsPages = []struct {
 type choice[T comparable] struct{}
 
 func (a *application) openSettings() {
+	a.refreshKlineCache()
 	defer a.publishUI()
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.oandaBefore = a.set.Oanda
@@ -515,6 +517,7 @@ func validateKlineCacheInput(input string) (int, bool) {
 
 func (a *application) dataPage(t *ui.Theme, k palette) {
 	section(t, "本地K线缓存")
+	ui.Button(lang.T("缓存管理")).OnClick(func() { a.page = 5; a.refreshKlineCache(); a.publishUI() })
 	sectionNote(t, "按交易所、标的、周期和数据配置分别限制每个 data.json，不是整个缓存目录的总上限。")
 	cacheInput := ui.NewSignal(a.klineCacheInput)
 	row("单文件上限", func() {
