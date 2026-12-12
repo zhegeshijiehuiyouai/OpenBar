@@ -516,23 +516,6 @@ func validateKlineCacheInput(input string) (int, bool) {
 }
 
 func (a *application) dataPage(t *ui.Theme, k palette) {
-	section(t, "本地K线缓存")
-	ui.Button(lang.T("缓存管理")).OnClick(func() { a.page = 5; a.refreshKlineCache(); a.publishUI() })
-	sectionNote(t, "按交易所、标的、周期和数据配置分别限制每个 data.json，不是整个缓存目录的总上限。")
-	cacheInput := ui.NewSignal(a.klineCacheInput)
-	row("单文件上限", func() {
-		ui.TextInput(cacheInput).OnChange(func() { a.klineCacheInput = cacheInput.Peek() }).
-			Placeholder(strconv.Itoa(defaultKlineCacheMB)).Key("kline-cache-limit").
-			Style(s.Width(100), s.Height(32), s.FontSize(13), s.FontFeatures("tnum"), s.Background(k.field)).Label(lang.T("单文件上限"))
-		ui.Text("MiB").Style(s.FontSize(13), s.TextColor(t.TextMuted))
-	})
-	ui.Show(func() bool { _, ok := validateKlineCacheInput(cacheInput.Get()); return !ok }, func() {
-		ui.Text(lang.F("请输入 1–%d 的整数", maxKlineCacheMB)).Style(s.FontSize(12), s.TextColor(k.down))
-	}, func() {
-		ui.Text(lang.F("1–%d MiB，留空默认 %d MiB", maxKlineCacheMB, defaultKlineCacheMB)).Style(s.FontSize(12), s.TextColor(t.TextMuted))
-	})
-	sectionNote(t, "确认后，下次读写文件时应用新上限，保留时间最新的K线；淘汰的历史数据仍可按需下载。")
-
 	section(t, "国内期货")
 	sectionNote(t, "上期所、大商所、郑商所、中金所、广期所和上期能源的期货，行情来自信易科技（天勤），要一个免费的快期账号。搜 au、黄金、hj 都能找到主力连续，具体合约写 SHFE:au2606。")
 	row("快期账号", func() {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"candle/lang"
@@ -61,6 +62,22 @@ func (a *application) clearKlineCache(id klineCacheIdentity) {
 }
 
 func (a *application) klineCachePage(t *ui.Theme, k palette) {
+	section(t, "本地K线缓存")
+	sectionNote(t, "按交易所、标的、周期和数据配置分别限制每个 data.json，不是整个缓存目录的总上限。")
+	cacheInput := ui.NewSignal(a.klineCacheInput)
+	row("单文件上限", func() {
+		ui.TextInput(cacheInput).OnChange(func() { a.klineCacheInput = cacheInput.Peek() }).
+			Placeholder(strconv.Itoa(defaultKlineCacheMB)).Key("kline-cache-limit").
+			Style(s.Width(100), s.Height(32), s.FontSize(13), s.FontFeatures("tnum"), s.Background(k.field)).Label(lang.T("单文件上限"))
+		ui.Text("MiB").Style(s.FontSize(13), s.TextColor(t.TextMuted))
+	})
+	ui.Show(func() bool { _, ok := validateKlineCacheInput(cacheInput.Get()); return !ok }, func() {
+		ui.Text(lang.F("请输入 1–%d 的整数", maxKlineCacheMB)).Style(s.FontSize(12), s.TextColor(k.down))
+	}, func() {
+		ui.Text(lang.F("1–%d MiB，留空默认 %d MiB", maxKlineCacheMB, defaultKlineCacheMB)).Style(s.FontSize(12), s.TextColor(t.TextMuted))
+	})
+	sectionNote(t, "确认后，下次读写文件时应用新上限，保留时间最新的K线；淘汰的历史数据仍可按需下载。")
+
 	section(t, "缓存管理")
 	sectionNote(t, "仅自选列表中的标的保存K线。移出所有列表后保留24小时，重新加入会取消清理。")
 	sectionNote(t, "清理立即生效，不受设置确认或取消影响。重新打开自选标的可重新缓存。")

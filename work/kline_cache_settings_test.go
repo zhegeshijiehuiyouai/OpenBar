@@ -78,7 +78,7 @@ func TestKlineCacheSettingsConfirm(t *testing.T) {
 		t.Run(strconv.Quote(tc.input), func(t *testing.T) {
 			a := cacheSettingsApp(t)
 			tt := newTester(a, true)
-			openSettings(t, tt, "数据源")
+			openSettings(t, tt, "缓存管理")
 			if a.klineCacheInput != "24" || !tt.HasText("本地K线缓存") || !tt.HasText("MiB") {
 				t.Fatalf("cache settings not initialized: input %q, texts %v", a.klineCacheInput, tt.Texts())
 			}
@@ -89,7 +89,7 @@ func TestKlineCacheSettingsConfirm(t *testing.T) {
 			if a.dialog || a.editing {
 				t.Fatal("confirmation left the settings open")
 			}
-			openSettings(t, tt, "数据源")
+			openSettings(t, tt, "缓存管理")
 			if a.klineCacheInput != strconv.Itoa(tc.want) {
 				t.Fatalf("reopened input %q, want %d", a.klineCacheInput, tc.want)
 			}
@@ -107,7 +107,7 @@ func TestKlineCacheSettingsCancel(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt := newTester(a, false)
-			openSettings(t, tt, "数据源")
+			openSettings(t, tt, "缓存管理")
 			typeCacheLimit(t, tt, "单文件上限", "1")
 			checkCacheLimit(t, a, 24)
 			switch how {
@@ -125,7 +125,7 @@ func TestKlineCacheSettingsCancel(t *testing.T) {
 			if err != nil || !bytes.Equal(before, after) || a.dialog || a.editing {
 				t.Fatalf("dismissal changed the file or left settings open: error %v, dialog %v, editing %v", err, a.dialog, a.editing)
 			}
-			openSettings(t, tt, "数据源")
+			openSettings(t, tt, "缓存管理")
 			if a.klineCacheInput != "24" {
 				t.Fatalf("reopened cancelled draft %q", a.klineCacheInput)
 			}
@@ -139,7 +139,7 @@ func TestKlineCacheSettingsInvalidInput(t *testing.T) {
 		t.Run(input, func(t *testing.T) {
 			a := cacheSettingsApp(t)
 			tt := newTester(a, true)
-			openSettings(t, tt, "数据源")
+			openSettings(t, tt, "缓存管理")
 			typeCacheLimit(t, tt, "单文件上限", input)
 			if !tt.HasText("请输入 1–1024 的整数") {
 				t.Fatalf("no input validation: %v", tt.Texts())
@@ -159,7 +159,7 @@ func TestKlineCacheSettingsOpenNormalizesDraft(t *testing.T) {
 			a := testApp()
 			a.set.KlineCacheMB = value
 			tt := newTester(a, true)
-			openSettings(t, tt, "数据源")
+			openSettings(t, tt, "缓存管理")
 			if a.klineCacheInput != "10" || a.set.KlineCacheMB != value {
 				t.Fatalf("opened input %q, changed setting to %d", a.klineCacheInput, a.set.KlineCacheMB)
 			}
@@ -175,7 +175,7 @@ func TestKlineCacheSettingsEnglish(t *testing.T) {
 		a := cacheSettingsApp(t)
 		tt := newTester(a, dark)
 		click(t, tt, "Chart settings")
-		click(t, tt, "Data source")
+		click(t, tt, "Cache manager")
 		for _, text := range []string{"Local bar cache", "Per-file limit", "MiB", "1–1024 MiB; blank uses 10 MiB"} {
 			if !tt.HasText(text) {
 				t.Errorf("missing English cache setting %q", text)
@@ -198,5 +198,32 @@ func TestKlineCacheSettingsEnglish(t *testing.T) {
 		if !noticeHas(a, "Invalid cache limit; kept previous value") {
 			t.Fatalf("no English invalid-limit notice: %v", a.notices)
 		}
+	}
+}
+
+func TestKlineCacheSettingsPageMove(t *testing.T) {
+	for _, language := range []string{"zh-Hans", "en"} {
+		t.Run(language, func(t *testing.T) {
+			lang.Set(language)
+			defer lang.Set("")
+			a := cacheSettingsApp(t)
+			tt := newTester(a, true)
+			click(t, tt, lang.T("图表设置"))
+			click(t, tt, lang.T("数据源"))
+			if _, ok := tt.AccessByRole(ui.RoleTextField, lang.T("单文件上限")); ok || tt.HasText(lang.T("本地K线缓存")) {
+				t.Fatal("cache settings remain on the data source page")
+			}
+			click(t, tt, lang.T("缓存管理"))
+			typeCacheLimit(t, tt, lang.T("单文件上限"), "32")
+			click(t, tt, lang.T("刷新缓存列表"))
+			click(t, tt, lang.T("数据源"))
+			click(t, tt, lang.T("缓存管理"))
+			field, ok := tt.AccessByRole(ui.RoleTextField, lang.T("单文件上限"))
+			if !ok || field.Value != "32" {
+				t.Fatalf("cache limit draft lost after refresh or navigation: %+v", field)
+			}
+			click(t, tt, lang.T("确认"))
+			checkCacheLimit(t, a, 32)
+		})
 	}
 }

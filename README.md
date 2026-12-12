@@ -77,7 +77,7 @@ OpenBar combines **10 global asset classes** in one instant symbol search (<kbd>
   - This personal build keeps settings, watchlists, drawings, alerts, layouts, window state, and trading accounts in `appdata/` beside the executable. On macOS, `appdata/` sits beside `OpenBar.app`.
   - Icons, symbol lists, and framework caches use `appdata/cache/`; logs use `appdata/logs/`; temporary files use `appdata/tmp/`. The program directory must be writable.
   - Bars are written to `appdata/cache/klines/` only for symbols in at least one watchlist. Removing a symbol from its last watchlist retains its existing cache for 24 hours. Adding it back cancels cleanup. Expired caches are removed across all intervals and data profiles while the app runs or on its next launch. Existing unwatched caches get 24 hours from their first discovery after upgrading.
-  - **Settings › Cache manager** shows each symbol's disk usage, intervals, and cleanup deadline, and lets you confirm immediate removal of its entire cache. Reopening a watched symbol allows it to cache again. Clearing bars preserves watchlists, drawings, and settings. The per-file size limit remains in **Settings › Data source**.
+  - **Settings › Cache manager** shows each symbol's disk usage, intervals, and cleanup deadline, and lets you confirm immediate removal of its entire cache. Reopening a watched symbol allows it to cache again. Clearing bars preserves watchlists, drawings, and settings. The per-file size limit is also configured on this page.
   - On first launch, existing OpenBar and Candle user data is copied and verified before the old application folders are removed. Existing portable files take precedence; differing legacy files are retained under `appdata/legacy/`.
 
 </details>
