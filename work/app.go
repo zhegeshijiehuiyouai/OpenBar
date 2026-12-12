@@ -556,6 +556,10 @@ func (a *application) current() settings {
 	if a.editing {
 		s.Chart = a.before
 	}
+	if a.drawEditing {
+		s.Drawings = maps.Clone(s.Drawings)
+		s.Drawings[a.symbol] = cloneDrawings(a.drawBefore)
+	}
 	return s
 }
 

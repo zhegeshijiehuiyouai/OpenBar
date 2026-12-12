@@ -244,7 +244,7 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 	col := drawColor(d, k)
 	lineRow := func(name string) {
 		row(name, func() {
-			a.well(key("颜色"), col, func(h hexColor) { d.Color = h }).Label(lang.F("%s颜色", lang.T(name))).Tooltip(lang.T("颜色"))
+			a.drawingColorWell(t, k, key("颜色"), col, func(h hexColor) { d.Color = h }).Label(lang.F("%s颜色", lang.T(name))).Tooltip(lang.T("颜色"))
 			widthButtons(t, k, key("线宽"), d.Width, func(w float64) { d.Width = w; a.previewDrawing() })
 			a.dropdown("线型", lineStyles, strconv.Itoa(d.Style), func(v string) { d.Style, _ = strconv.Atoi(v) }).Style(mygostyle.Width(96), mygostyle.MinWidth(96))
 		})
@@ -253,7 +253,7 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 	switch {
 	case arrow:
 		row("颜色", func() {
-			a.well(key("颜色"), col, func(h hexColor) { d.Color = h }).Label(lang.T("箭头颜色")).Tooltip(lang.T("颜色"))
+			a.drawingColorWell(t, k, key("颜色"), col, func(h hexColor) { d.Color = h }).Label(lang.T("箭头颜色")).Tooltip(lang.T("颜色"))
 		})
 		row("大小", func() {
 			a.dropdown("箭头大小", arrowSizes, strconv.Itoa(int(arrowSize(d))), func(v string) { d.Size, _ = strconv.ParseFloat(v, 64) }).Style(mygostyle.Width(96), mygostyle.MinWidth(96))
@@ -261,12 +261,12 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 		return
 	case d.Kind == "callout":
 		row("边框", func() {
-			a.well(key("颜色"), col, func(h hexColor) { d.Color = h }).Label(lang.T("边框颜色")).Tooltip(lang.T("颜色"))
+			a.drawingColorWell(t, k, key("颜色"), col, func(h hexColor) { d.Color = h }).Label(lang.T("边框颜色")).Tooltip(lang.T("颜色"))
 		})
 	case d.Kind == "range":
 		row("颜色", func() {
-			a.well(key("上涨"), d.Color.or(mygostyle.Hex(barUp)), func(h hexColor) { d.Color = h }).Label(lang.T("上涨颜色")).Tooltip(lang.T("向上"))
-			a.well(key("下跌"), d.Color2.or(mygostyle.Hex(barDown)), func(h hexColor) { d.Color2 = h }).Label(lang.T("下跌颜色")).Tooltip(lang.T("向下"))
+			a.drawingColorWell(t, k, key("上涨"), d.Color.or(mygostyle.Hex(barUp)), func(h hexColor) { d.Color = h }).Label(lang.T("上涨颜色")).Tooltip(lang.T("向上"))
+			a.drawingColorWell(t, k, key("下跌"), d.Color2.or(mygostyle.Hex(barDown)), func(h hexColor) { d.Color2 = h }).Label(lang.T("下跌颜色")).Tooltip(lang.T("向下"))
 		})
 		row("箭头", func() {
 			widthButtons(t, k, key("线宽"), d.Width, func(w float64) { d.Width = w; a.previewDrawing() })
@@ -283,8 +283,8 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 		return
 	case isPosition(d.Kind):
 		row("颜色", func() {
-			a.well(key("止盈"), d.Color.or(mygostyle.Hex(barUp)), func(h hexColor) { d.Color = h }).Label(lang.T("止盈颜色")).Tooltip(lang.T("止盈"))
-			a.well(key("止损"), d.Color2.or(mygostyle.Hex(barDown)), func(h hexColor) { d.Color2 = h }).Label(lang.T("止损颜色")).Tooltip(lang.T("止损"))
+			a.drawingColorWell(t, k, key("止盈"), d.Color.or(mygostyle.Hex(barUp)), func(h hexColor) { d.Color = h }).Label(lang.T("止盈颜色")).Tooltip(lang.T("止盈"))
+			a.drawingColorWell(t, k, key("止损"), d.Color2.or(mygostyle.Hex(barDown)), func(h hexColor) { d.Color2 = h }).Label(lang.T("止损颜色")).Tooltip(lang.T("止损"))
 		})
 		row("账户金额", func() {
 			accountValue := ui.NewSignal(d.Account)
@@ -330,13 +330,19 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 	default:
 		lineRow("线条")
 	}
+	if d.Kind == "path" {
+		row("端点", func() {
+			a.drawingEndpoint(t, k, key("起点"), "起点", &d.StartHead, false, true, func(on bool) { d.StartHead = triOf(on); a.previewDrawing() })
+			a.drawingEndpoint(t, k, key("终点"), "终点", &d.EndHead, true, false, func(on bool) { d.EndHead = triOf(on); a.previewDrawing() })
+		})
+	}
 	if d.Kind == "avwap" {
 		row("标准差带", func() {
 			cur := strconv.FormatFloat(d.BandMult, 'f', -1, 64)
 			a.dropdown("标准差倍数", avwapBands, cur, func(v string) {
 				d.BandMult, _ = strconv.ParseFloat(v, 64)
 			}).Style(mygostyle.Width(104), mygostyle.MinWidth(104))
-			a.well(key("标准差带颜色"), d.Color2.or(col), func(h hexColor) { d.Color2 = h }).Label(lang.T("标准差带颜色")).Tooltip(lang.T("标准差带"))
+			a.drawingColorWell(t, k, key("标准差带颜色"), d.Color2.or(col), func(h hexColor) { d.Color2 = h }).Label(lang.T("标准差带颜色")).Tooltip(lang.T("标准差带"))
 		})
 	}
 	if hasExtend(d.Kind) {
@@ -363,7 +369,7 @@ func (a *application) drawStylePage(t *ui.Theme, k palette, d *drawing) {
 				o := strconv.FormatFloat(float64(fibOpacity(d)), 'f', -1, 32)
 				a.dropdown("背景不透明度", opacities, o, func(v string) { d.Opacity, _ = strconv.ParseFloat(v, 64) }).Style(mygostyle.Width(96), mygostyle.MinWidth(96)).Tooltip(lang.T("不透明度"))
 			} else {
-				a.well(key("背景色"), backColor(d, col), func(h hexColor) { d.Fill = h }).Label(lang.T("背景颜色")).Tooltip(lang.T("背景颜色（可调透明度）"))
+				a.drawingColorWell(t, k, key("背景色"), backColor(d, col), func(h hexColor) { d.Fill = h }).Label(lang.T("背景颜色")).Tooltip(lang.T("背景颜色（可调透明度）"))
 			}
 		})
 	}
@@ -414,7 +420,7 @@ func (a *application) fibSettings(t *ui.Theme, k palette, d *drawing, key func(s
 						vValue := ui.NewSignal(lv.V)
 						ui.NumberInput(vValue, -100, 100, 0.001).OnChange(func() { lv.V = vValue.Peek() }).OnChange(a.previewDrawing).Key(key(lvKey+" 数值")).Style(mygostyle.Grow(1), mygostyle.MinWidth(96)).Label(lang.F("%s 数值", name))
 						if !d.OneColor {
-							a.well(key(lvKey+" 颜色"), lv.C.or(col), func(h hexColor) {
+							a.drawingColorWell(t, k, key(lvKey+" 颜色"), lv.C.or(col), func(h hexColor) {
 								if dd := a.drawingByID(id); dd != nil && i < len(dd.Levels) {
 									dd.Levels[i].C = h
 								}
@@ -461,7 +467,7 @@ func (a *application) drawTextPage(t *ui.Theme, k palette, d *drawing) {
 		ui.TextInput(textValue).OnChange(func() { d.Text = textValue.Peek() }).OnChange(a.previewDrawing).Placeholder(lang.T("箭头旁边的文字，可以不写")).Key(key("文字")).Style(mygostyle.Width(mygostyle.Fill), mygostyle.FontSize(13)).Label(lang.T("文字内容"))
 		ui.Box().Style(mygostyle.Height(8))
 		row("样式", func() {
-			a.well(key("文字颜色"), textColor(d, col), func(h hexColor) { d.TextColor = h }).Label(lang.T("文字颜色")).Tooltip(lang.T("颜色"))
+			a.drawingColorWell(t, k, key("文字颜色"), textColor(d, col), func(h hexColor) { d.TextColor = h }).Label(lang.T("文字颜色")).Tooltip(lang.T("颜色"))
 
 			italicValue := ui.NewSignal(d.Italic)
 			ui.Checkbox(italicValue, lang.T("斜体")).OnChange(func() { d.Italic = italicValue.Peek() }).OnChange(a.previewDrawing).Key(key("斜体")).Label(lang.T("斜体"))
@@ -474,13 +480,13 @@ func (a *application) drawTextPage(t *ui.Theme, k palette, d *drawing) {
 	ui.Box().Style(mygostyle.Height(8))
 	row("样式", func() {
 		if d.Kind == "text" {
-			a.well(key("文字颜色"), col, func(h hexColor) { d.Color = h }).Label(lang.T("文字颜色")).Tooltip(lang.T("颜色"))
+			a.drawingColorWell(t, k, key("文字颜色"), col, func(h hexColor) { d.Color = h }).Label(lang.T("文字颜色")).Tooltip(lang.T("颜色"))
 		} else {
 			ink := col // a callout's text reads on its bubble, in the text's color
 			if d.Kind == "callout" {
 				ink = k.text
 			}
-			a.well(key("文字颜色"), textColor(d, ink), func(h hexColor) { d.TextColor = h }).Label(lang.T("文字颜色")).Tooltip(lang.T("颜色"))
+			a.drawingColorWell(t, k, key("文字颜色"), textColor(d, ink), func(h hexColor) { d.TextColor = h }).Label(lang.T("文字颜色")).Tooltip(lang.T("颜色"))
 		}
 		a.dropdown("文字字号", drawTextSizes, strconv.Itoa(int(textSize(d))), func(v string) { d.Size, _ = strconv.ParseFloat(v, 64) }).Style(mygostyle.Width(80), mygostyle.MinWidth(80)).Tooltip(lang.T("字号"))
 
@@ -496,12 +502,12 @@ func (a *application) drawTextPage(t *ui.Theme, k palette, d *drawing) {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
 			onValue := ui.NewSignal(on)
 			ui.Checkbox(onValue, lang.T("背景")).OnChange(func() { d.Back = triOf(onValue.Peek()) }).OnChange(a.previewDrawing).Key(key("背景")).Label(lang.T("文字背景")).Style(mygostyle.Width(150), mygostyle.NoShrink(true))
-			a.well(key("背景色"), backColor(d, col), func(h hexColor) { d.Fill = h }).Label(lang.T("背景颜色"))
+			a.drawingColorWell(t, k, key("背景色"), backColor(d, col), func(h hexColor) { d.Fill = h }).Label(lang.T("背景颜色"))
 		})
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
 			borderValue := ui.NewSignal(d.Border)
 			ui.Checkbox(borderValue, lang.T("边框")).OnChange(func() { d.Border = borderValue.Peek() }).OnChange(a.previewDrawing).Key(key("边框")).Label(lang.T("文字边框")).Style(mygostyle.Width(150), mygostyle.NoShrink(true))
-			a.well(key("边框色"), d.Color2.or(col), func(h hexColor) { d.Color2 = h }).Label(lang.T("边框颜色"))
+			a.drawingColorWell(t, k, key("边框色"), d.Color2.or(col), func(h hexColor) { d.Color2 = h }).Label(lang.T("边框颜色"))
 		})
 	case "callout": // its text is the bubble's, centered
 		ui.Text(lang.T("标注的框和背景在「样式」里改。")).Style(mygostyle.FontSize(12), mygostyle.TextColor(t.TextMuted), mygostyle.Padding(8, 0))

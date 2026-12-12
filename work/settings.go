@@ -102,6 +102,7 @@ type settings struct {
 	// DrawDefaults are how the tools draw, by kind, as kept with 存为默认 in
 	// a drawing's settings: its look, not its points.
 	DrawDefaults map[string]drawing `json:",omitempty"`
+	DrawColors   []hexColor         `json:",omitempty"`
 	// Templates are indicators kept by name, Workspaces layouts with their
 	// charts: see workspace.go.
 	Templates  []indTemplate `json:",omitempty"`
