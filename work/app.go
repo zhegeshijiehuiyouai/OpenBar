@@ -110,7 +110,8 @@ type application struct {
 	query     string          // what is typed in the search box
 	qb        searchBox       // the box's caret, selection and composition
 	stopWatch context.CancelFunc
-	icons     icons                          // the coins' icons
+	icons     icons // the coins' icons
+	klines    klineCache
 	usFound   map[string][]market.Instrument // Yahoo's answers for US stocks, by query, until usList is in
 	usNames   map[string]string              // the stocks' names, from those answers
 	usAsking  string                         // the query being asked
@@ -586,7 +587,14 @@ func (a *application) open(sym, iv string) {
 		a.syncGEX()
 	}
 	key := a.feedKey(sym, iv)
-	if a.joinFeed(key) {
+	cacheDeleted := false
+	if a.icons.dir != "" {
+		source, kind, profile := a.klineProfile(sym)
+		cacheKey := klineCacheKey{Source: source, Market: kind, Symbol: sym, Interval: intradayOf(iv), Profile: profile}
+		root := filepath.Join(a.icons.dir, "klines")
+		cacheDeleted = a.klines.wasCached(cacheKey, root) && !a.klines.has(cacheKey, root)
+	}
+	if !cacheDeleted && a.joinFeed(key) {
 		return
 	}
 	ctx, stop := context.WithCancel(context.Background())
@@ -595,7 +603,7 @@ func (a *application) open(sym, iv string) {
 	feed := a.barFeed(sym)
 	_, known := a.infos[sym]
 	a.spawn(func() { a.feed(ctx, f, feed, sym, iv, !known) })
-	if fu, ok := feed.(market.Funder); ok && market.IsPerp(sym) {
+	if fu, ok := a.barFeedOf(sym).(market.Funder); ok && market.IsPerp(sym) {
 		a.spawn(func() { a.followFunding(ctx, f, fu, sym) })
 	}
 }
@@ -1425,7 +1433,12 @@ func (a *application) feedOf(sym string) market.Feed {
 // barFeed is where sym's bars come from, asking for minutes in place of
 // 分时: its own bar size, and the feed as it is, for every other.
 func (a *application) barFeed(sym string) market.Feed {
-	return intradayFeedOf(a.barFeedOf(sym), a.interval)
+	f := a.barFeedOf(sym)
+	if a.icons.dir != "" {
+		source, kind, profile := a.klineProfile(sym)
+		f = &cachedBarFeed{Feed: f, cache: &a.klines, root: filepath.Join(a.icons.dir, "klines"), identity: klineCacheKey{Source: source, Market: kind, Symbol: sym, Profile: profile}}
+	}
+	return intradayFeedOf(f, a.interval)
 }
 
 // barFeedOf is where sym's bars come from, as the chart shows them: a

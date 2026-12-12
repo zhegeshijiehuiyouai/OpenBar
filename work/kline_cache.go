@@ -1,0 +1,394 @@
+package main
+
+import (
+	"cmp"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+
+	"candle/market"
+)
+
+const klineCacheVersion = 1
+
+type klineCacheKey struct {
+	Source, Market, Symbol, Interval, Profile string
+}
+
+type klineCoverage struct {
+	From int64 `json:"from"`
+	To   int64 `json:"to"`
+}
+
+type klineSnapshot struct {
+	Version  int             `json:"version"`
+	Key      klineCacheKey   `json:"key"`
+	Bars     []market.Bar    `json:"bars"`
+	Coverage []klineCoverage `json:"coverage"`
+}
+
+type klineCache struct {
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+	known map[string]bool
+}
+
+type cachedBarFeed struct {
+	market.Feed
+	cache    *klineCache
+	root     string
+	identity klineCacheKey
+}
+
+func (a *application) klineProfile(sym string) (source, kind, profile string) {
+	switch {
+	case market.IsYahoo(sym):
+		source, kind, profile = "Yahoo", strings.ToLower(strings.SplitN(sym, ":", 2)[0]), "default"
+		if strings.HasPrefix(sym, "CME:") && a.set.FuturesRTH {
+			profile = "regular-hours"
+		} else if market.IsUSStock(sym) && a.set.StocksETH {
+			profile = "extended-hours"
+		}
+	case market.IsEastmoney(sym):
+		source, kind, profile = "Eastmoney", strings.ToLower(strings.SplitN(sym, ":", 2)[0]), "adjusted"
+		if a.set.Unadjusted {
+			profile = "unadjusted"
+		}
+	case market.IsCnFuture(sym):
+		source, kind, profile = "Shinnytech", "futures", "default"
+	case market.IsOanda(sym):
+		source, kind, profile = "OANDA", "forex", "practice"
+		if a.set.Oanda.Live {
+			profile = "live"
+		}
+	case market.IsBiquote(sym):
+		source, kind, profile = "Biquote", "forex", "default"
+	default:
+		ex, _ := market.ExchangeOf(sym)
+		source, kind, profile = ex.Name, "spot", "default"
+		if market.IsPerp(sym) {
+			kind = "perpetual"
+		}
+	}
+	return source, kind, profile
+}
+
+func cachePart(name string) string {
+	var out strings.Builder
+	for _, b := range []byte(name) {
+		if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' {
+			out.WriteByte(b)
+		} else {
+			out.WriteByte('~')
+			var code [2]byte
+			hex.Encode(code[:], []byte{b})
+			out.Write(code[:])
+		}
+	}
+	name = strings.TrimRight(out.String(), ". ")
+	if name == "" || strings.EqualFold(name, "con") || strings.EqualFold(name, "prn") || strings.EqualFold(name, "aux") || strings.EqualFold(name, "nul") || len(name) == 4 && strings.EqualFold(name[:3], "com") && name[3] >= '1' && name[3] <= '9' || len(name) == 4 && strings.EqualFold(name[:3], "lpt") && name[3] >= '1' && name[3] <= '9' {
+		name = "_" + name
+	}
+	return name
+}
+
+func intervalPart(key string) string {
+	iv, ok := market.ParseInterval(key)
+	if !ok {
+		return cachePart(key)
+	}
+	unit := map[byte]string{'m': "minute", 'h': "hour", 'd': "day", 'w': "week", 'M': "month"}[iv.Unit]
+	return strconv.Itoa(iv.N) + "-" + unit
+}
+
+func (k klineCacheKey) path(root string) string {
+	marketDir := filepath.Join(root, cachePart(k.Source), cachePart(k.Market))
+	readable := cachePart(k.Symbol)
+	if len(readable) > 64 {
+		readable = readable[:64]
+	}
+	digest := sha256.Sum256([]byte(k.Symbol))
+	symbolDir := readable + "-" + hex.EncodeToString(digest[:8])
+	return filepath.Join(marketDir, symbolDir, intervalPart(k.Interval), cachePart(k.Profile), "data.json")
+}
+
+func (c *klineCache) lock(key string) *sync.Mutex {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.locks == nil {
+		c.locks = map[string]*sync.Mutex{}
+	}
+	if c.known == nil {
+		c.known = map[string]bool{}
+	}
+	if c.locks[key] == nil {
+		c.locks[key] = &sync.Mutex{}
+	}
+	return c.locks[key]
+}
+
+func (c *klineCache) has(key klineCacheKey, root string) bool {
+	file := key.path(root)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.known[file] {
+		return false
+	}
+	if _, err := os.Stat(file); err != nil {
+		delete(c.known, file)
+		return false
+	}
+	return true
+}
+
+func (c *klineCache) wasCached(key klineCacheKey, root string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.known[key.path(root)]
+}
+
+func readKlineSnapshot(file string, key klineCacheKey) (klineSnapshot, bool) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return klineSnapshot{}, false
+	}
+	var snapshot klineSnapshot
+	if json.Unmarshal(data, &snapshot) != nil || snapshot.Version != klineCacheVersion || snapshot.Key != key || !validCacheBars(snapshot.Bars) {
+		return klineSnapshot{}, false
+	}
+	for _, span := range snapshot.Coverage {
+		if span.From > span.To {
+			return klineSnapshot{}, false
+		}
+	}
+	return snapshot, true
+}
+
+func validCacheBars(bars []market.Bar) bool {
+	for i, b := range bars {
+		if b.T <= 0 || !finiteBar(b) || i > 0 && bars[i-1].T >= b.T {
+			return false
+		}
+	}
+	return true
+}
+
+func finiteBar(b market.Bar) bool {
+	return !math.IsNaN(b.O) && !math.IsInf(b.O, 0) && !math.IsNaN(b.H) && !math.IsInf(b.H, 0) && !math.IsNaN(b.L) && !math.IsInf(b.L, 0) && !math.IsNaN(b.C) && !math.IsInf(b.C, 0) && !math.IsNaN(b.V) && !math.IsInf(b.V, 0) && !math.IsNaN(b.Buy) && !math.IsInf(b.Buy, 0)
+}
+
+func spansCover(spans []klineCoverage, from, to int64) bool {
+	if from > to {
+		return false
+	}
+	spans = slices.Clone(spans)
+	slices.SortFunc(spans, func(a, b klineCoverage) int { return cmp.Compare(a.From, b.From) })
+	reached := from
+	for _, span := range spans {
+		if span.To < reached {
+			continue
+		}
+		if span.From > reached {
+			return false
+		}
+		if span.To >= to {
+			return true
+		}
+		if span.To == math.MaxInt64 {
+			return true
+		}
+		reached = span.To + 1
+	}
+	return false
+}
+
+func mergeKlineCoverage(spans []klineCoverage, next klineCoverage) []klineCoverage {
+	spans = append(spans, next)
+	slices.SortFunc(spans, func(a, b klineCoverage) int { return cmp.Compare(a.From, b.From) })
+	out := spans[:0]
+	for _, span := range spans {
+		if len(out) == 0 || out[len(out)-1].To < span.From-1 {
+			out = append(out, span)
+		} else {
+			out[len(out)-1].To = max(out[len(out)-1].To, span.To)
+		}
+	}
+	return out
+}
+
+func (f *cachedBarFeed) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]market.Bar, error) {
+	if limit <= 0 || f.root == "" {
+		return f.Feed.Klines(ctx, symbol, interval, end, limit)
+	}
+	key := f.identity
+	key.Symbol, key.Interval = symbol, interval
+	file := key.path(f.root)
+	lock := f.cache.lock(file)
+	lock.Lock()
+	defer lock.Unlock()
+	snapshot, ok := readKlineSnapshot(file, key)
+	if end > 0 {
+		if ok {
+			if bars := cachedPage(snapshot, end, limit); bars != nil {
+				f.cache.markKnown(file)
+				return bars, nil
+			}
+		}
+		got, err := f.Feed.Klines(ctx, symbol, interval, end, limit)
+		if err != nil {
+			return nil, err
+		}
+		f.save(file, key, snapshot, ok, got, end, limit)
+		return got, nil
+	}
+	if ok {
+		if cached := cachedLatest(snapshot, limit); cached != nil {
+			if limit <= 2 {
+				got, err := f.Feed.Klines(ctx, symbol, interval, 0, limit)
+				if ctx.Err() != nil {
+					return nil, ctx.Err()
+				}
+				if err != nil {
+					return cached, nil
+				}
+				if len(got) == limit && validCacheBars(got) && got[0].T <= cached[len(cached)-1].T && got[len(got)-1].T >= cached[len(cached)-1].T {
+					f.save(file, key, snapshot, true, got, 0, limit)
+					merged, _ := mergeKlines(snapshot.Bars, got)
+					return slices.Clone(merged[len(merged)-min(limit, len(merged)):]), nil
+				}
+				return got, nil
+			}
+			probe, err := f.Feed.Klines(ctx, symbol, interval, 0, 2)
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if err != nil {
+				return cached, nil
+			}
+			if len(probe) == 2 && (probe[0].T == cached[len(cached)-1].T || probe[1].T == cached[len(cached)-1].T) && validCacheBars(probe) {
+				f.save(file, key, snapshot, true, probe, 0, 2)
+				merged, _ := mergeKlines(snapshot.Bars, probe)
+				return slices.Clone(merged[len(merged)-min(limit, len(merged)):]), nil
+			}
+		}
+	}
+	got, err := f.Feed.Klines(ctx, symbol, interval, 0, limit)
+	if err != nil {
+		return nil, err
+	}
+	f.save(file, key, snapshot, ok, got, 0, limit)
+	return got, nil
+}
+
+func cachedPage(snapshot klineSnapshot, end int64, limit int) []market.Bar {
+	stop := sort.Search(len(snapshot.Bars), func(i int) bool { return snapshot.Bars[i].T > end })
+	if stop < limit {
+		return nil
+	}
+	start := stop - limit
+	if !spansCover(snapshot.Coverage, snapshot.Bars[start].T, end) {
+		return nil
+	}
+	return slices.Clone(snapshot.Bars[start:stop])
+}
+
+func cachedLatest(snapshot klineSnapshot, limit int) []market.Bar {
+	if len(snapshot.Bars) < limit {
+		return nil
+	}
+	start := len(snapshot.Bars) - limit
+	if !spansCover(snapshot.Coverage, snapshot.Bars[start].T, snapshot.Bars[len(snapshot.Bars)-1].T) {
+		return nil
+	}
+	return slices.Clone(snapshot.Bars[start:])
+}
+
+func (f *cachedBarFeed) save(file string, key klineCacheKey, snapshot klineSnapshot, ok bool, got []market.Bar, end int64, limit int) {
+	if !validCacheBars(got) {
+		return
+	}
+	if !ok {
+		snapshot = klineSnapshot{Version: klineCacheVersion, Key: key}
+	}
+	snapshot.Bars, _ = mergeKlines(snapshot.Bars, got)
+	if len(got) == limit {
+		to := end
+		if end == 0 {
+			to = got[len(got)-1].T
+		}
+		if got[0].T <= to {
+			snapshot.Coverage = mergeKlineCoverage(snapshot.Coverage, klineCoverage{From: got[0].T, To: to})
+		}
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		return
+	}
+	if atomicKlineWrite(file, data) == nil {
+		f.cache.markKnown(file)
+	}
+}
+
+func mergeKlines(old, got []market.Bar) ([]market.Bar, bool) {
+	if len(old) == 0 {
+		return slices.Clone(got), false
+	}
+	byTime := make(map[int64]market.Bar, len(old)+len(got))
+	for _, bar := range old {
+		byTime[bar.T] = bar
+	}
+	changed := false
+	for _, bar := range got {
+		if prior, ok := byTime[bar.T]; !ok || prior != bar {
+			changed = changed || ok
+			byTime[bar.T] = bar
+		}
+	}
+	out := make([]market.Bar, 0, len(byTime))
+	for _, bar := range byTime {
+		out = append(out, bar)
+	}
+	slices.SortFunc(out, func(a, b market.Bar) int { return cmp.Compare(a.T, b.T) })
+	return out, changed
+}
+
+func atomicKlineWrite(file string, data []byte) error {
+	dir := filepath.Dir(file)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".kline-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, file)
+}
+
+func (c *klineCache) markKnown(file string) {
+	c.mu.Lock()
+	if c.known == nil {
+		c.known = map[string]bool{}
+	}
+	c.known[file] = true
+	c.mu.Unlock()
+}
+
+var _ market.Feed = (*cachedBarFeed)(nil)
