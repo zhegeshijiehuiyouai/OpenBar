@@ -27,13 +27,14 @@ type settings struct {
 	// Tabs are the chart area's tabs, each a layout with its charts, and Tab
 	// is the one shown: the fields above are that one's. A file from before
 	// the tabs has none, and the fields above make the one tab.
-	Tabs       []tabSettings `json:",omitempty"`
-	Tab        int           `json:",omitzero"`
-	Watch      []string
-	Chart      style
-	Drawings   map[string][]drawing // by market
-	Magnet     bool
-	AutoUpdate bool // check for a new version now and then
+	Tabs         []tabSettings `json:",omitempty"`
+	Tab          int           `json:",omitzero"`
+	Watch        []string
+	Chart        style
+	Drawings     map[string][]drawing // by market
+	Magnet       bool
+	AutoUpdate   bool // check for a new version now and then
+	KlineCacheMB int  // per data.json, in MiB
 	// FuturesRTH shows futures' intraday bars in the regular trading hours
 	// only (RTH), not the whole electronic session (ETH).
 	FuturesRTH bool `json:",omitempty"`
@@ -244,6 +245,7 @@ func defaultSettings() settings {
 		Chart:        defaultStyle(),
 		Magnet:       true,
 		AutoUpdate:   true,
+		KlineCacheMB: defaultKlineCacheMB,
 		FavTools:     []string{"trend", "hline", "rect", "fib", "long", "short"},
 		FavBar:       true,
 		FavX:         1,
@@ -284,6 +286,7 @@ func parseSettings(data []byte) settings {
 	saved.Charts = nil
 	json.Unmarshal(data, &saved)
 	s := saved.settings
+	s.KlineCacheMB = normalizedKlineCacheMB(s.KlineCacheMB)
 	if len(s.Charts) == 0 {
 		s.Charts = []chartSettings{{Symbol: saved.Symbol, Interval: saved.Interval, Indicators: saved.Indicators}}
 	}

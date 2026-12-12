@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"os"
 	"path/filepath"
@@ -14,11 +15,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"candle/market"
 )
 
 const klineCacheVersion = 1
+const defaultKlineCacheMB = 10
+const maxKlineCacheMB = 1024
 
 type klineCacheKey struct {
 	Source, Market, Symbol, Interval, Profile string
@@ -41,6 +45,25 @@ type klineCache struct {
 	locks  map[string]*sync.Mutex
 	known  map[string]bool
 	recent *klineMemory
+	limit  atomic.Int64
+}
+
+func normalizedKlineCacheMB(mb int) int {
+	if mb < 1 || mb > maxKlineCacheMB {
+		return defaultKlineCacheMB
+	}
+	return mb
+}
+
+func (c *klineCache) setLimitMB(mb int) {
+	c.limit.Store(int64(normalizedKlineCacheMB(mb)) * 1024 * 1024)
+}
+
+func (c *klineCache) maxBytes() int64 {
+	if limit := c.limit.Load(); limit > 0 {
+		return limit
+	}
+	return defaultKlineCacheMB * 1024 * 1024
 }
 
 type klineMemory struct {
@@ -185,7 +208,7 @@ func (c *klineCache) read(file string, key klineCacheKey) (klineSnapshot, bool) 
 	c.mu.Lock()
 	recent := c.recent
 	if recent != nil && recent.file == file {
-		if err == nil && recent.snapshot.Key == key && recent.info.Size() == info.Size() && recent.info.ModTime() == info.ModTime() && os.SameFile(recent.info, info) {
+		if err == nil && info.Size() <= c.maxBytes() && recent.snapshot.Key == key && recent.info.Size() == info.Size() && recent.info.ModTime() == info.ModTime() && os.SameFile(recent.info, info) {
 			c.mu.Unlock()
 			return recent.snapshot, true
 		}
@@ -197,6 +220,11 @@ func (c *klineCache) read(file string, key klineCacheKey) (klineSnapshot, bool) 
 	}
 	snapshot, ok := readKlineSnapshot(file, key)
 	if ok {
+		if info.Size() > c.maxBytes() {
+			if trimmed, saved := c.store(file, snapshot); saved {
+				return trimmed, true
+			}
+		}
 		c.mu.Lock()
 		c.recent = &klineMemory{file: file, info: info, snapshot: snapshot}
 		c.mu.Unlock()
@@ -399,18 +427,61 @@ func (f *cachedBarFeed) save(file string, key klineCacheKey, snapshot klineSnaps
 			snapshot.Coverage = mergeKlineCoverage(snapshot.Coverage, klineCoverage{From: got[0].T, To: to})
 		}
 	}
+	f.cache.store(file, snapshot)
+}
+
+func boundedKlineSnapshot(snapshot klineSnapshot, limit int64) (klineSnapshot, []byte, error) {
 	data, err := json.Marshal(snapshot)
+	trimmed := false
+	for err == nil && int64(len(data)) > limit {
+		if len(snapshot.Bars) == 0 {
+			return snapshot, nil, errors.New("kline cache metadata exceeds file limit")
+		}
+		excess := int64(len(data)) - limit
+		drop := 0
+		for excess > 0 && drop < len(snapshot.Bars) {
+			bar, marshalErr := json.Marshal(snapshot.Bars[drop])
+			if marshalErr != nil {
+				return snapshot, nil, marshalErr
+			}
+			excess -= int64(len(bar) + 1)
+			drop++
+		}
+		snapshot.Bars = snapshot.Bars[drop:]
+		var coverage []klineCoverage
+		if len(snapshot.Bars) > 0 {
+			from := snapshot.Bars[0].T
+			for _, span := range snapshot.Coverage {
+				if span.To >= from {
+					coverage = append(coverage, klineCoverage{From: max(span.From, from), To: span.To})
+				}
+			}
+		}
+		snapshot.Coverage = coverage
+		trimmed = true
+		data, err = json.Marshal(snapshot)
+	}
+	if trimmed {
+		snapshot.Bars = slices.Clone(snapshot.Bars)
+	}
+	return snapshot, data, err
+}
+
+func (c *klineCache) store(file string, snapshot klineSnapshot) (klineSnapshot, bool) {
+	snapshot, data, err := boundedKlineSnapshot(snapshot, c.maxBytes())
 	if err != nil {
-		return
+		return snapshot, false
 	}
 	if atomicKlineWrite(file, data) == nil {
 		if info, err := os.Stat(file); err == nil {
-			f.cache.mu.Lock()
-			f.cache.recent = &klineMemory{file: file, info: info, snapshot: snapshot}
-			f.cache.mu.Unlock()
+			c.mu.Lock()
+			c.recent = &klineMemory{file: file, info: info, snapshot: snapshot}
+			c.mu.Unlock()
 		}
-		f.cache.markKnown(file)
+		c.markKnown(file)
+		return snapshot, true
 	}
+	return snapshot, false
 }
 
 func mergeKlines(old, got []market.Bar) ([]market.Bar, bool) {

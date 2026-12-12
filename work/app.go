@@ -243,6 +243,7 @@ type application struct {
 	beforeAPI       bool
 	beforeAPIPort   int
 	apiPortInput    string
+	klineCacheInput string
 	// The settings dialog's 下单确认 switches are inverted from the stored
 	// skip flags; they are written back only when 确认 keeps the settings.
 	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool
@@ -1498,6 +1499,7 @@ func (a *application) feedOf(sym string) market.Feed {
 func (a *application) barFeed(sym string) market.Feed {
 	f := a.barFeedOf(sym)
 	if a.icons.dir != "" {
+		a.klines.setLimitMB(a.set.KlineCacheMB)
 		source, kind, profile := a.klineProfile(sym)
 		f = &cachedBarFeed{Feed: f, cache: &a.klines, root: filepath.Join(a.icons.dir, "klines"), identity: klineCacheKey{Source: source, Market: kind, Symbol: sym, Profile: profile}}
 	}
