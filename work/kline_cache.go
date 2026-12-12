@@ -37,9 +37,16 @@ type klineSnapshot struct {
 }
 
 type klineCache struct {
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex
-	known map[string]bool
+	mu     sync.Mutex
+	locks  map[string]*sync.Mutex
+	known  map[string]bool
+	recent *klineMemory
+}
+
+type klineMemory struct {
+	file     string
+	info     os.FileInfo
+	snapshot klineSnapshot
 }
 
 type cachedBarFeed struct {
@@ -173,6 +180,30 @@ func readKlineSnapshot(file string, key klineCacheKey) (klineSnapshot, bool) {
 	return snapshot, true
 }
 
+func (c *klineCache) read(file string, key klineCacheKey) (klineSnapshot, bool) {
+	info, err := os.Stat(file)
+	c.mu.Lock()
+	recent := c.recent
+	if recent != nil && recent.file == file {
+		if err == nil && recent.snapshot.Key == key && recent.info.Size() == info.Size() && recent.info.ModTime() == info.ModTime() && os.SameFile(recent.info, info) {
+			c.mu.Unlock()
+			return recent.snapshot, true
+		}
+		c.recent = nil
+	}
+	c.mu.Unlock()
+	if err != nil {
+		return klineSnapshot{}, false
+	}
+	snapshot, ok := readKlineSnapshot(file, key)
+	if ok {
+		c.mu.Lock()
+		c.recent = &klineMemory{file: file, info: info, snapshot: snapshot}
+		c.mu.Unlock()
+	}
+	return snapshot, ok
+}
+
 func validCacheBars(bars []market.Bar) bool {
 	for i, b := range bars {
 		if b.T <= 0 || !finiteBar(b) || i > 0 && bars[i-1].T >= b.T {
@@ -226,6 +257,39 @@ func mergeKlineCoverage(spans []klineCoverage, next klineCoverage) []klineCovera
 }
 
 func (f *cachedBarFeed) Klines(ctx context.Context, symbol, interval string, end int64, limit int) ([]market.Bar, error) {
+	return f.klines(ctx, symbol, interval, end, limit, true)
+}
+
+func (f *cachedBarFeed) InitialKlines(ctx context.Context, symbol, interval string, limit int, preview func([]market.Bar)) ([]market.Bar, error) {
+	if preview != nil && limit > 0 && f.root != "" && ctx.Err() == nil {
+		key := f.identity
+		key.Symbol, key.Interval = symbol, interval
+		file := key.path(f.root)
+		lock := f.cache.lock(file)
+		lock.Lock()
+		snapshot, ok := f.cache.read(file, key)
+		var bars []market.Bar
+		if ok {
+			bars = cachedLatest(snapshot, limit)
+		}
+		lock.Unlock()
+		if len(bars) > 0 && ctx.Err() == nil {
+			preview(bars)
+		}
+	}
+	return f.klines(ctx, symbol, interval, 0, limit, false)
+}
+
+func initialKlines(ctx context.Context, feed market.Feed, symbol, interval string, limit int, preview func([]market.Bar)) ([]market.Bar, error) {
+	if f, ok := feed.(interface {
+		InitialKlines(context.Context, string, string, int, func([]market.Bar)) ([]market.Bar, error)
+	}); ok {
+		return f.InitialKlines(ctx, symbol, interval, limit, preview)
+	}
+	return feed.Klines(ctx, symbol, interval, 0, limit)
+}
+
+func (f *cachedBarFeed) klines(ctx context.Context, symbol, interval string, end int64, limit int, fallback bool) ([]market.Bar, error) {
 	if limit <= 0 || f.root == "" {
 		return f.Feed.Klines(ctx, symbol, interval, end, limit)
 	}
@@ -235,7 +299,7 @@ func (f *cachedBarFeed) Klines(ctx context.Context, symbol, interval string, end
 	lock := f.cache.lock(file)
 	lock.Lock()
 	defer lock.Unlock()
-	snapshot, ok := readKlineSnapshot(file, key)
+	snapshot, ok := f.cache.read(file, key)
 	if end > 0 {
 		if ok {
 			if bars := cachedPage(snapshot, end, limit); bars != nil {
@@ -258,6 +322,9 @@ func (f *cachedBarFeed) Klines(ctx context.Context, symbol, interval string, end
 					return nil, ctx.Err()
 				}
 				if err != nil {
+					if !fallback {
+						return nil, err
+					}
 					return cached, nil
 				}
 				if len(got) == limit && validCacheBars(got) && got[0].T <= cached[len(cached)-1].T && got[len(got)-1].T >= cached[len(cached)-1].T {
@@ -272,6 +339,9 @@ func (f *cachedBarFeed) Klines(ctx context.Context, symbol, interval string, end
 				return nil, ctx.Err()
 			}
 			if err != nil {
+				if !fallback {
+					return nil, err
+				}
 				return cached, nil
 			}
 			if len(probe) == 2 && (probe[0].T == cached[len(cached)-1].T || probe[1].T == cached[len(cached)-1].T) && validCacheBars(probe) {
@@ -334,6 +404,11 @@ func (f *cachedBarFeed) save(file string, key klineCacheKey, snapshot klineSnaps
 		return
 	}
 	if atomicKlineWrite(file, data) == nil {
+		if info, err := os.Stat(file); err == nil {
+			f.cache.mu.Lock()
+			f.cache.recent = &klineMemory{file: file, info: info, snapshot: snapshot}
+			f.cache.mu.Unlock()
+		}
 		f.cache.markKnown(file)
 	}
 }

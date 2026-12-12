@@ -664,33 +664,68 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 	if needInfo {
 		go a.lookup(ctx, []string{sym})
 	}
-	bars, err := feed.Klines(ctx, sym, iv, 0, 1000)
+	previewed := false
+	bars, err := initialKlines(ctx, feed, sym, iv, 1000, func(cached []market.Bar) {
+		previewed = true
+		a.postStream(sym, nil, func() {
+			f.preview = true
+			page := &feedPage{bars: cached}
+			a.each(f, func() {
+				a.feedPage, a.bars, a.loading, a.atStart = page, page.bars, false, len(cached) < 1000
+				a.historyChanged()
+			})
+		})
+	})
 	if ctx.Err() != nil {
 		return
 	}
+	initialBars, initialErr := bars, err
 	a.postStream(sym, nil, func() {
-		if err != nil && a.feeds[f.key] == f {
+		if previewed && initialErr != nil {
+			a.each(f, func() { a.stream = reconnecting })
+			return
+		}
+		if initialErr != nil && a.feeds[f.key] == f {
 			delete(a.feeds, f.key)
 		}
-		page := &feedPage{bars: slices.Clone(bars)}
+		if previewed {
+			a.refreshPreview(f, initialBars, sym, iv)
+			return
+		}
+		page := &feedPage{bars: slices.Clone(initialBars)}
 		a.each(f, func() {
 			a.loading = false
-			if err != nil {
-				a.err = shorten(errText(err), 160)
+			if initialErr != nil {
+				a.err = shorten(errText(initialErr), 160)
 				return
 			}
-			a.feedPage, a.bars, a.atStart = page, page.bars, len(bars) < 1000
+			a.feedPage, a.bars, a.atStart = page, page.bars, len(initialBars) < 1000
 			a.historyChanged()
 			if a.cell == a.activeCell() {
 				a.strategySignalHook()
 			}
 		})
-		if err == nil {
-			a.seedIndicatorAlerts(sym, iv, bars)
+		if initialErr == nil {
+			a.seedIndicatorAlerts(sym, iv, initialBars)
 		}
 	})
-	if err != nil {
+	if err != nil && !previewed {
 		return
+	}
+	for previewed && (err != nil || len(bars) == 0) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Second):
+		}
+		bars, err = initialKlines(ctx, feed, sym, iv, 1000, nil)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil && len(bars) > 0 {
+			got := bars
+			a.postStream(sym, nil, func() { a.refreshPreview(f, got, sym, iv) })
+		}
 	}
 	pause := time.Second
 	for {
@@ -734,12 +769,35 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		case <-time.After(pause):
 		}
 		pause = min(pause*2, 30*time.Second)
-		if got, err := feed.Klines(ctx, sym, iv, 0, 1000); err == nil && len(got) > 0 {
+		got, err := initialKlines(ctx, feed, sym, iv, 1000, nil)
+		if err == nil && len(got) > 0 {
 			a.postStream(sym, nil, func() {
 				a.receiveBars(f, got, true)
 			})
 		}
 	}
+}
+
+func (a *application) refreshPreview(f *sharedFeed, bars []market.Bar, sym, iv string) {
+	if len(bars) == 0 {
+		return
+	}
+	a.receiveBars(f, bars, true)
+	f.preview = false
+	a.each(f, func() {
+		a.err = ""
+		a.historyChanged()
+		if a.cell == a.activeCell() {
+			at := a.autoState()
+			live, _ := a.displayBarsOf(a.live())
+			closed, _, _ := a.closedBarTimesOf(live)
+			at.SignalT = max(at.SignalT, closed)
+			if at.On {
+				at.LastBarT, at.Queue, at.resync = max(at.LastBarT, closed), nil, false
+			}
+		}
+	})
+	a.seedIndicatorAlerts(sym, iv, bars)
 }
 
 // receiveBars merges each feed-owned page once. A cell that loaded an older
@@ -860,6 +918,11 @@ func (a *application) loadOlder() {
 				return
 			}
 			a.on(c, func() {
+				if len(a.bars) == 0 || a.bars[0].T != end+1 {
+					a.older = false
+					a.historyChanged()
+					return
+				}
 				a.olderCame(got, err)
 
 			})

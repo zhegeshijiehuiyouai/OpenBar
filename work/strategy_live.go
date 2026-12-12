@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"candle/lang"
+	"candle/market"
 	"candle/pine"
 	"candle/trading"
 )
@@ -144,7 +145,14 @@ const autoSignalLife = time.Minute
 // the bar before it. The last bar is still forming unless its whole
 // interval has elapsed.
 func (a *application) closedBarTimes() (closed, prev int64, ok bool) {
+	if a.replay.active || a.share != nil && a.share.preview {
+		return 0, 0, false
+	}
 	bars, _ := a.displayBars()
+	return a.closedBarTimesOf(bars)
+}
+
+func (a *application) closedBarTimesOf(bars []market.Bar) (closed, prev int64, ok bool) {
 	n := len(bars)
 	if n == 0 {
 		return 0, 0, false
@@ -181,6 +189,10 @@ func newBarSignals(signals []pine.StrategySignal, cursor, closed, prev int64) []
 // reversal closes the old position before it opens the new one.
 func (a *application) pollAutoTrade() {
 	at := a.autoState()
+	if a.share != nil && a.share.preview {
+		at.Queue, at.resync = nil, true
+		return
+	}
 	if !at.On {
 		return
 	}
@@ -672,6 +684,10 @@ func (a *application) signalAlertJSON(sig pine.StrategySignal, e strategyEntry, 
 // webhook works even with live trading closed. The cursor starts at the
 // latest closed bar when enabled, so history is never replayed as alerts.
 func (a *application) strategySignalHook() {
+	if a.share != nil && a.share.preview {
+		a.autoState().SignalT = 0
+		return
+	}
 	cfg := &a.set.AutoTrade
 	at := a.autoState()
 	hook := strings.TrimSpace(cfg.SignalWebhook)

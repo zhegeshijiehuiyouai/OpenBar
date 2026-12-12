@@ -188,3 +188,78 @@ func TestKlineCacheFeedRendersOfflineBars(t *testing.T) {
 		t.Fatal("cached chart did not render")
 	}
 }
+
+func BenchmarkKlineCacheHistory(b *testing.B) {
+	bars := fakeBars(43_000, 60_000)
+	for i := range bars {
+		bars[i].T += 100_000_000_000
+	}
+	key := klineCacheKey{Source: "Binance", Market: "spot", Symbol: "BTCUSDT", Interval: "1m", Profile: "default"}
+	root := b.TempDir()
+	data, err := json.Marshal(klineSnapshot{Version: klineCacheVersion, Key: key, Bars: bars, Coverage: []klineCoverage{{From: bars[0].T, To: bars[len(bars)-1].T}}})
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := atomicKlineWrite(key.path(root), data); err != nil {
+		b.Fatal(err)
+	}
+	a := testApp()
+	f := &cachedBarFeed{Feed: a.bin, cache: &klineCache{}, root: root, identity: key}
+	ctx := context.Background()
+	end := bars[40_000].T - 1
+	if _, err := f.Klines(ctx, key.Symbol, key.Interval, end, 1000); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		got, err := f.Klines(ctx, key.Symbol, key.Interval, end, 1000)
+		if err != nil || len(got) != 1000 || got[0] != bars[39_000] || got[999] != bars[39_999] {
+			b.Fatalf("cached history = %d bars, %v", len(got), err)
+		}
+	}
+}
+
+func TestKlineCacheMemoryHonorsReplacementAndPageOwnership(t *testing.T) {
+	root := t.TempDir()
+	key := klineCacheKey{Source: "Binance", Market: "spot", Symbol: "BTCUSDT", Interval: "1m", Profile: "default"}
+	bars := fakeBars(2500, 60_000)
+	file := key.path(root)
+	write := func() {
+		t.Helper()
+		data, err := json.Marshal(klineSnapshot{Version: klineCacheVersion, Key: key, Bars: bars, Coverage: []klineCoverage{{From: bars[0].T, To: bars[len(bars)-1].T}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := atomicKlineWrite(file, data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	a := testApp()
+	f := &cachedBarFeed{Feed: a.bin, cache: &klineCache{}, root: root, identity: key}
+	end := bars[2000].T - 1
+	page := func() []market.Bar {
+		t.Helper()
+		got, err := f.Klines(context.Background(), key.Symbol, key.Interval, end, 1000)
+		if err != nil || len(got) != 1000 {
+			t.Fatalf("cached page = %d bars, %v", len(got), err)
+		}
+		return got
+	}
+	page()[0].C = -1
+	if got := page(); got[0] != bars[1000] {
+		t.Fatal("chart mutation changed the cached page")
+	}
+	bars[1000].C++
+	write()
+	if got := page(); got[0] != bars[1000] {
+		t.Fatal("replaced cache retained stale in-memory data")
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.Klines(context.Background(), key.Symbol, key.Interval, end, 1000); err == nil || len(got) != 0 {
+		t.Fatalf("deleted cache reused memory: %d bars, %v", len(got), err)
+	}
+}

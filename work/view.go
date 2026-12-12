@@ -677,6 +677,13 @@ func (a *application) chart(t *ui.Theme, k palette) {
 	cl := a.cell
 	cl.chartEl = box
 	cl.dataRevision = ui.NewSignal(uint64(0))
+	ui.Watch(box.Size().Get, func(size, _ ui.Size) {
+		a.on(cl, func() {
+			a.plotW = size.Width - axisW
+			a.seekPending()
+			a.syncChart()
+		})
+	})
 	cl.legendRevision = ui.NewSignal(uint64(0))
 	cl.hoveredBar = ui.NewSignal(a.legendBar(0, 0, false))
 	ui.OnCleanup(func() {
@@ -1384,6 +1391,7 @@ func (a *application) glideStep(now time.Time, still bool) bool {
 	a.view.pan(dp)
 	a.clampView(&a.view, a.plotW, n)
 	a.syncTime()
+	a.syncChart()
 	if done {
 		*g = glide{}
 		return false

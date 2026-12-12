@@ -255,6 +255,7 @@ func (p *feedPage) update(revision uint64, got []market.Bar, refetch bool) {
 // A sharedFeed loads and follows one market and interval for every subscriber.
 type sharedFeed struct {
 	revision uint64
+	preview  bool
 	key      string
 	stop     context.CancelFunc
 	cells    []*cell
