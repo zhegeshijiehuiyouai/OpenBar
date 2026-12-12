@@ -27,15 +27,19 @@ var drawingSwatches = [...][10]string{
 func drawingColorHex(c s.Color) string { return fmt.Sprintf("#%02X%02X%02X", c.R, c.G, c.B) }
 
 func (a *application) drawingColorWell(t *ui.Theme, k palette, key string, cur s.Color, set func(hexColor)) ui.Element {
-	return a.drawingColorControl(t, k, key, cur, set, false)
+	return a.drawingColorControl(t, k, key, cur, set, false, nil)
 }
 
 func (a *application) drawingColorPen(t *ui.Theme, k palette, key string, cur s.Color, set func(hexColor)) ui.Element {
-	return a.drawingColorControl(t, k, key, cur, set, true)
+	return a.drawingColorControl(t, k, key, cur, set, true, nil)
 }
 
-func (a *application) drawingColorControl(t *ui.Theme, k palette, key string, cur s.Color, set func(hexColor), pen bool) ui.Element {
+func (a *application) drawingColorControl(t *ui.Theme, k palette, key string, cur s.Color, set func(hexColor), pen bool, read func() (s.Color, hexColor)) ui.Element {
 	color := ui.NewSignal(cur)
+	if read != nil {
+		source := modelValue(a, func() s.Color { c, _ := read(); return c })
+		ui.Watch(source.Get, func(c, _ s.Color) { cur = c; color.Set(c) })
+	}
 	open := ui.NewSignal(false)
 	choose := func(c s.Color) {
 		if c != cur {
@@ -46,14 +50,14 @@ func (a *application) drawingColorControl(t *ui.Theme, k palette, key string, cu
 			a.cell.repaintData()
 		}
 	}
-	button := ui.ButtonBase().Key(key).Label(lang.T(key)).Style(s.Width(44), s.Height(28), s.Padding(4), s.Radius(4), s.NoShrink(true), s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.Hover(s.Background(k.hover))).
+	button := ui.ButtonBase().Key(key).Label(lang.T(key)).Style(s.Width(28), s.Height(28), s.Padding(4), s.Radius(4), s.NoShrink(true), s.AlignSelf(s.Start), s.Cursor(s.CursorPointer), s.Hover(s.Background(k.hover))).
 		OnClick(func() { open.Set(!open.Peek()) })
 	button.Children(func() {
 		if pen {
 			button.Style(s.Width(36), s.Height(32), s.Padding(2, 4), s.Gap(2), s.Direction(s.Vertical), s.Align(s.Center))
 			ui.Icon(editIcon).Style(s.Width(22), s.Height(22), s.TextColor(t.Text))
 		}
-		w, h := float32(36), float32(20)
+		w, h := float32(20), float32(20)
 		if pen {
 			w, h = 28, 4
 		}
@@ -66,7 +70,7 @@ func (a *application) drawingColorControl(t *ui.Theme, k palette, key string, cu
 	ui.Popover(button, open, func(panel ui.Element) {
 		panel.Style(s.Width(302), s.MinWidth(302), s.Padding(14), s.Gap(12), s.Radius(6), s.Background(k.field), s.BorderColor(k.line))
 		custom := ui.NewSignal(false)
-		customBefore := color.Peek()
+		customBefore := hexColor(color.Peek())
 		revision := ui.NewSignal(0)
 		ui.Show(func() bool { return !custom.Get() }, func() {
 			ui.Column().Style(s.Gap(6)).Children(func() {
@@ -92,13 +96,29 @@ func (a *application) drawingColorControl(t *ui.Theme, k palette, key string, cu
 				ui.ButtonBase().Key(key+"-custom").Label(lang.T("自定义颜色")).Tooltip(lang.T("自定义颜色")).
 					Style(s.Width(22), s.Height(26), s.Align(s.Center), s.Justify(s.Center), s.Radius(3), s.Cursor(s.CursorPointer), s.Hover(s.Background(k.hover))).
 					Children(func() { ui.Icon(plusIcon).Style(s.Width(18), s.Height(18), s.TextColor(t.Text)) }).
-					OnClick(func() { customBefore = color.Peek(); custom.Set(true) })
+					OnClick(func() {
+						customBefore = hexColor(color.Peek())
+						if read != nil {
+							_, customBefore = read()
+						}
+						custom.Set(true)
+					})
 			})
 		})
 		ui.Show(custom.Get, func() {
 			ui.ColorPicker(color).Style(s.Width(s.Fill)).Label(lang.T("自定义颜色")).OnChange(func() { choose(color.Peek()) })
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				ui.Button(lang.T("取消")).OnClick(func() { choose(customBefore); custom.Set(false) })
+				ui.Button(lang.T("取消")).OnClick(func() {
+					set(customBefore)
+					cur = s.Color(customBefore)
+					if read != nil {
+						cur, _ = read()
+					}
+					color.Set(cur)
+					a.publishUI()
+					a.cell.repaintData()
+					custom.Set(false)
+				})
 				ui.PrimaryButton(lang.T("添加颜色")).OnClick(func() {
 					h := hexColor(drawingRGB(color.Peek()))
 					if !slices.Contains(a.set.DrawColors, h) {

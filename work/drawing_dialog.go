@@ -18,7 +18,7 @@ import (
 // points are, and on which bar sizes it shows. Double-clicking a drawing,
 // or the gear on its bar, opens them. As the chart settings, what changes
 // shows at once; 确认 keeps it as one step to undo, 取消, Escape or a click
-// beside the dialog puts it back. 存为默认 makes the tool draw so from then on.
+// beside the dialog puts it back. Confirmed styles carry over to the same tool.
 
 const timeLayout = "2006-01-02 15:04"
 
@@ -91,6 +91,13 @@ func (a *application) closeDrawing(keep bool) {
 	default:
 		a.pushUndo(a.drawBefore)
 		a.lastEdit = ""
+		d := a.drawingByID(a.drawEdit)
+		for _, before := range a.drawOpened {
+			if before.ID == d.ID && !reflect.DeepEqual(styleOf(before), styleOf(*d)) {
+				a.rememberDrawingStyle(d)
+				break
+			}
+		}
 	}
 	a.drawDialog, a.drawEditing, a.drawEdit, a.drawBefore, a.drawOpened = false, false, 0, nil, nil
 	a.save()
@@ -181,11 +188,7 @@ func (a *application) drawDialogButtons(k palette, d *drawing, tool drawTool, re
 			return lang.T("存为默认")
 		}).Key("drawing-save-default").Tooltip(lang.F("以后新画的%s都用这个样式", lang.T(tool.label))).OnClick(func() {
 			if !isDefault.Peek() {
-				if a.set.DrawDefaults == nil {
-					a.set.DrawDefaults = map[string]drawing{}
-				}
-				a.set.DrawDefaults[d.Kind] = styleOf(*d)
-				a.save()
+				a.saveDrawingStyle(d)
 			}
 		})
 		ui.Button(lang.T("恢复默认")).Key("drawing-reset").Tooltip(lang.T("换回默认的样式，位置不变")).OnClick(func() {

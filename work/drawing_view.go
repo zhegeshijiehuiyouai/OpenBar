@@ -779,25 +779,29 @@ func (a *application) drawingBar(t *ui.Theme, k palette) {
 	})
 	// Undo and dialog cancellation can replace the drawing under the same ID.
 	// Bind controls to the drawing currently owned by this cell.
-	ui.Row().Key("drawing-bar-lane").Style(s.Position(s.Absolute), s.Top(58), s.Left(0), s.Right(axisW), s.Justify(s.Center)).PassThrough(true).Children(func() {
-		ui.DynamicOn(selection.Get, func(current *drawing) {
-			if current != nil {
-				tool, _ := toolOf(current.Kind)
-				a.on(cl, func() { a.drawingBarItems(t, k, current, tool) })
-			}
+	ui.Box().Key("drawing-bar-area").Style(s.Position(s.Absolute), s.Top(58), s.Left(0), s.Right(0), s.Bottom(0)).PassThrough(true).Children(func() {
+		a.floatingBar(t, k, "drawing", &a.set.DrawBarX, &a.set.DrawBarY, lang.T("按住拖动工具栏"), func(grip func()) {
+			ui.DynamicOn(selection.Get, func(current *drawing) {
+				if current != nil {
+					tool, _ := toolOf(current.Kind)
+					a.on(cl, func() { a.drawingBarItems(t, k, current, tool, grip) })
+				}
+			})
 		})
 	})
 }
 
-func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool drawTool) {
+func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool drawTool, grip func()) {
 	id := strconv.FormatInt(d.ID, 10)
-	ui.Row().Key("drawing-bar").Style(s.Height(38), s.Padding(0, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(func() {
+	chart := a.cell.chartEl
+	ui.Row().Key("drawing-bar").Style(s.MinHeight(38), s.MaxWidth(func() float32 { return max(0, chart.Size().Get().Width-axisW) }), s.Wrap(true), s.Padding(3, 6), s.Gap(4), s.Align(s.Center), s.Radius(6), s.Background(k.field), s.BorderWidth(1), s.BorderColor(k.line), s.Shadow(s.BoxShadow{X: 0, Y: 4, Blur: 14, Spread: 0, Color: s.RGBA(0, 0, 0, 0.25)})).Children(func() {
+		grip()
 		ui.Text(lang.T(tool.label)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 6, 0, 4), s.SingleLine(true))
 		if d.Kind != "range" && !isPosition(d.Kind) { // those take the up and down colors
 			a.drawingColorPen(t, k, "画线颜色", drawColor(d, k), func(h hexColor) {
 				a.remember("color:" + id)
 				d.Color = h
-				a.save()
+				a.saveDrawingStyle(d)
 			}).Tooltip(lang.T("颜色"))
 		}
 		switch d.Kind {
@@ -816,7 +820,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 			a.dropdown(tip, sizes, strconv.Itoa(size), func(v string) {
 				a.remember("")
 				d.Size, _ = strconv.ParseFloat(v, 64)
-				a.save()
+				a.saveDrawingStyle(d)
 			}).Style(s.Width(76), s.MinWidth(76)).Tooltip(lang.T(tip)) // Select keeps 140 at least otherwise
 		case "range":
 		case "long", "short":
@@ -833,7 +837,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 					if !a.drawingLocked(d) {
 						a.remember(f.key + ":" + id)
 						f.set(pValue.Peek())
-						a.save()
+						a.saveDrawingStyle(d)
 					}
 				}).Key("position-"+f.key).Style(s.Width(150), s.NoShrink(true)).ReadOnly(a.drawingLocked(d)).Label(lang.T(f.name)).Tooltip(lang.T(f.tip))
 			}
@@ -842,7 +846,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 			a.dropdown("画线线型", lineStyles, strconv.Itoa(d.Style), func(v string) {
 				a.remember("")
 				d.Style, _ = strconv.Atoi(v)
-				a.save()
+				a.saveDrawingStyle(d)
 			}).Style(s.Width(84), s.MinWidth(84)).Tooltip(lang.T("线型"))
 			if d.Kind == "path" {
 				for _, end := range []struct {
@@ -853,7 +857,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 					a.drawingEndpoint(t, k, "drawing-"+end.name, end.name, end.value, end.def, end.start, func(on bool) {
 						a.remember("")
 						*end.value = triOf(on)
-						a.save()
+						a.saveDrawingStyle(d)
 						a.publishUI()
 						a.cell.repaintData()
 					})
@@ -876,7 +880,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 			a.dropdown("画线标准差", avwapBands, cur, func(v string) {
 				a.remember("")
 				d.BandMult, _ = strconv.ParseFloat(v, 64)
-				a.save()
+				a.saveDrawingStyle(d)
 			}).Style(s.Width(80), s.MinWidth(80)).Tooltip(lang.T("标准差倍数"))
 		}
 		barButton(t, k, "drawing-settings", "画线设置", "设置（双击画线也能打开）", gearIcon, false).OnClick(func() {
@@ -911,7 +915,7 @@ func (a *application) drawingWidth(t *ui.Theme, k palette, d *drawing) {
 			if w := width.Peek(); w != d.Width {
 				a.remember("")
 				d.Width = w
-				a.save()
+				a.saveDrawingStyle(d)
 				a.publishUI()
 				a.cell.repaintData()
 			}

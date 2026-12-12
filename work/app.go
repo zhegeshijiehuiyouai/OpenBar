@@ -246,6 +246,9 @@ type application struct {
 	beforeAPIPort   int
 	apiPortInput    string
 	klineCacheInput string
+
+	settingsRevision int
+
 	// The settings dialog's 下单确认 switches are inverted from the stored
 	// skip flags; they are written back only when 确认 keeps the settings.
 	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool
