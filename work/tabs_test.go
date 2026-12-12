@@ -816,3 +816,28 @@ func TestTabsTakeTheTitleBar(t *testing.T) {
 		t.Fatalf("the toolbar's settings button is at %+v, kept clear of the window's buttons", r)
 	}
 }
+
+// TestTabBehindLeavesTheWatchRowLit: a bar for a tab behind redraws the
+// watchlist, whose lit row stays the shown chart's market, not the tab's.
+func TestTabBehindLeavesTheWatchRowLit(t *testing.T) {
+	a := testApp()
+	tt := newTester(a, false)
+	k := paletteFor(false)
+	a.choose("ETHUSDT")
+	a.tabAdd()
+	a.choose("BTCUSDT")
+	behind := a.tabs[0].cells[0]
+	tt.MoveTo(testPoint(10, 10))
+	lit := func(sym string) bool {
+		r, ok := tt.Find(rowLabel(a, sym))
+		if !ok {
+			t.Fatalf("no watchlist row for %s", sym)
+		}
+		return near8(tt.Image().RGBAAt(int(r.X+r.W-30), int(r.Y+2)), k.sel, 6)
+	}
+	a.post(func() { a.each(behind.share, a.refreshWatch) })
+	tt.Frame()
+	if !lit("BTCUSDT") || lit("ETHUSDT") {
+		t.Fatalf("after the tab behind's bar: BTCUSDT lit %v, ETHUSDT lit %v; want only BTCUSDT", lit("BTCUSDT"), lit("ETHUSDT"))
+	}
+}

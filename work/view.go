@@ -105,13 +105,18 @@ func modelValue[T comparable](a *application, read func() T) *ui.Signal[T] {
 	ui.OnCleanup(func() { delete(a.uiReaders, value) })
 	return value
 }
+
+// publishUI hands the window what changed. Its readers mean the chart shown,
+// so they read on it even when a synced chart or another tab's published.
 func (a *application) publishUI() {
-	for _, publish := range a.uiReaders {
-		publish()
-	}
-	for field, signal := range a.popupSignals {
-		signal.Set(*field)
-	}
+	a.on(a.activeCell(), func() {
+		for _, publish := range a.uiReaders {
+			publish()
+		}
+		for field, signal := range a.popupSignals {
+			signal.Set(*field)
+		}
+	})
 }
 
 func (a *application) render() {
@@ -435,7 +440,7 @@ func (a *application) headline(t *ui.Theme, k palette) {
 	for _, sym := range append(a.tabSymbols(), a.symbol) {
 		b, _ := a.names(sym)
 
-		w := ui.ShapeText(b, mygostyle.Of(mygostyle.FontSize(15), mygostyle.FontWeight(700)), 0).Width
+		w := ui.Current().ShapeText(b, mygostyle.Of(mygostyle.FontSize(15), mygostyle.FontWeight(700)), 0).Width
 		nameW = max(nameW, float32(math.Ceil(float64(w)))+1)
 	}
 	ui.Row().Style(mygostyle.NoShrink(true), mygostyle.Gap(6), mygostyle.Padding(0, 14, 0, 6), mygostyle.Align(mygostyle.Center)).Children(func() {
@@ -554,7 +559,7 @@ func (a *application) pairButtons(t *ui.Theme, k palette, cur bool, opts [2]pair
 				col = col.Alpha(0.5)
 			}
 
-			w := ui.ShapeText(o.label, mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(600)), 0).Width
+			w := ui.Current().ShapeText(o.label, mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(600)), 0).Width
 			b.Children(func() {
 				ui.Text(o.label).Style(mygostyle.FontSize(12), mygostyle.FontWeight(600), mygostyle.TextColor(col), mygostyle.SingleLine(true), mygostyle.Width(max(28, float32(math.Ceil(float64(w)))+1)), mygostyle.TextAlign(mygostyle.Center))
 			})

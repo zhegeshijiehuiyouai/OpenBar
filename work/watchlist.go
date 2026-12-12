@@ -670,9 +670,11 @@ func (a *application) watchlistRows(t *ui.Theme, k palette, cols int, nums []sho
 	})
 }
 
+// refreshWatch redraws the watchlist, which lights the chart shown's row
+// whichever chart's feed or save asked.
 func (a *application) refreshWatch() {
 	if a.watchRevision != nil {
-		a.watchRevision.Update(func(v int) int { return v + 1 })
+		a.on(a.activeCell(), func() { a.watchRevision.Update(func(v int) int { return v + 1 }) })
 	}
 }
 
