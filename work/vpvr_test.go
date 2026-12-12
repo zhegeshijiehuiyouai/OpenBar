@@ -224,6 +224,28 @@ func TestVPVRUIEndToEnd(t *testing.T) {
 	if pocTagPixels < 200 {
 		t.Fatalf("expected POC price axis tag in %v, got %d pixels", pocCol, pocTagPixels)
 	}
+	a.set.Chart.IndLegendValues = false
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	for _, value := range []string{"POC " + pocText, "VAH " + vahText, "VAL " + valText} {
+		if tt.HasText(value) {
+			t.Fatalf("VPVR status line still shows %q", value)
+		}
+	}
+	if _, ok := tt.Find("VPVR 24 70 30"); !ok {
+		t.Fatal("hiding VPVR values removed its name or inputs")
+	}
+	if got := countPixels(tt.Image(), axisRect, func(c color.RGBA) bool { return near8(c, pocCol, 30) }); got != pocTagPixels {
+		t.Fatalf("status line switch changed the POC axis tag: %d pixels, want %d", got, pocTagPixels)
+	}
+	if got := countPixels(tt.Image(), rightStrip, notBg); got != vpvrPixels {
+		t.Fatalf("status line switch changed the VPVR plot: %d pixels, want %d", got, vpvrPixels)
+	}
+	a.set.Chart.IndLegendValues = true
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
 
 	// Verify POC axis tag disappears when IndValues is disabled.
 	a.set.Chart.IndValues = false

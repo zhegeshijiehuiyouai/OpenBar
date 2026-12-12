@@ -71,7 +71,7 @@ func TestSettingsCancelAndConfirm(t *testing.T) {
 	a.set.Chart.Buttons = "never" // its 对数 would shadow the drop-down's
 	tt := newTester(a, true)
 
-	openSettings(t, tt, "图表")
+	openSettings(t, tt, "版面")
 	click(t, tt, "水印")
 	click(t, tt, "外观")
 	click(t, tt, "跟随系统")
@@ -84,8 +84,8 @@ func TestSettingsCancelAndConfirm(t *testing.T) {
 		t.Fatalf("after 取消: watermark %v, theme %q, open %v, applied %v", a.set.Chart.Watermark, a.set.Chart.Theme, a.dialog, themes)
 	}
 
-	openSettings(t, tt, "图表")
-	click(t, tt, "开高低收")
+	openSettings(t, tt, "状态行")
+	click(t, tt, "图表值")
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
@@ -93,7 +93,7 @@ func TestSettingsCancelAndConfirm(t *testing.T) {
 		t.Fatalf("after Escape: values %v, open %v, editing %v", a.set.Chart.Values, a.dialog, a.editing)
 	}
 
-	openSettings(t, tt, "坐标")
+	openSettings(t, tt, "坐标和线条")
 	a.scale = prices{manual: true, lo: 1, hi: 2}
 	click(t, tt, "常规")
 	click(t, tt, "对数")
@@ -108,7 +108,7 @@ func TestSettingsReset(t *testing.T) {
 	a := testApp()
 	a.set.Chart.Type, a.set.Chart.Theme, a.set.Chart.Up = "bars", "light", hexColor(mygostyle.Hex("#123456"))
 	tt := newTester(a, true)
-	openSettings(t, tt, "K线")
+	openSettings(t, tt, "商品代码")
 	click(t, tt, "恢复默认")
 	want := defaultStyle()
 	want.Theme = "light"
@@ -343,7 +343,7 @@ func TestMonoColors(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		a := testApp()
 		tt := newTester(a, dark)
-		openSettings(t, tt, "K线")
+		openSettings(t, tt, "商品代码")
 		click(t, tt, "白涨黑跌")
 		st, k := a.set.Chart, themePalette(dark)
 		edge := hexColor(k.text)
@@ -657,21 +657,23 @@ func TestSettingsConfirmsFollowTheirSwitch(t *testing.T) {
 			t.Errorf("恢复默认 on %s, which has none of the chart's style", page)
 		}
 	}
-	click(t, tt, "K线")
+	click(t, tt, "商品代码")
 	if !tt.HasText("恢复默认") {
-		t.Error("no 恢复默认 on K线")
+		t.Error("no 恢复默认 on 商品代码")
 	}
 }
 
 // What goes together is on one page: the window's look on 外观, the time the
-// axes tell on 坐标, the legend with the chart's lines on 图表.
+// axes tell on 坐标和线条, the legend on 状态行, the chart's lines on 版面.
 func TestSettingsPagesGroupTheirSettings(t *testing.T) {
 	a := testApp()
 	tt := newTester(a, true)
 	for page, want := range map[string][]string{
-		"外观": {"主题", "语言", "界面缩放", "自选列表"},
-		"坐标": {"时区", "一天的起点", "日期格式", "时间格式", "坐标文字"},
-		"图表": {"背景", "十字光标", "商品名称和周期", "开高低收"},
+		"外观":    {"主题", "语言", "界面缩放", "自选列表"},
+		"坐标和线条": {"时区", "一天的起点", "日期格式", "时间格式", "坐标文字"},
+		"版面":    {"图表基本样式", "背景", "十字线", "垂直网格线", "水平网格线", "交易日间隔", "水印", "边距"},
+		"状态行":   {"商品代码", "Logo", "标题", "图表值", "K线变化值", "成交量", "指标", "数值"},
+		"商品代码":  {"图表类型", "快速配色", "成交量", "价格精度", "单击 K 线打开分时"},
 	} {
 		openSettings(t, tt, page)
 		for _, label := range want {

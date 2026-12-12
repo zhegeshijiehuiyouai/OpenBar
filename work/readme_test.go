@@ -150,7 +150,7 @@ func TestReadmeShots(t *testing.T) {
 	a = readmeApp("ema", "rsi")
 	shoot("settings-light", a, false, func(tt *ui.Tester) {
 		click(t, tt, lang.T("图表设置"))
-		click(t, tt, lang.T("坐标"))
+		click(t, tt, lang.T("坐标和线条"))
 		away(tt)
 	})
 }

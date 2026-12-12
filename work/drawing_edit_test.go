@@ -200,7 +200,7 @@ func TestInkSetting(t *testing.T) {
 	}
 	st.Ink, st.InkUp = "", hexColor{}
 	tt := newTester(a, false)
-	openSettings(t, tt, "K线")
+	openSettings(t, tt, "商品代码")
 	if _, ok := tt.Find("文字上涨颜色"); ok {
 		t.Fatal("colors to pick while automatic")
 	}

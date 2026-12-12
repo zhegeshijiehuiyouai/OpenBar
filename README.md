@@ -176,7 +176,7 @@ Download `v0.18.0` from [GitHub Releases](https://github.com/margbug01/OpenBar/r
 
 - **macOS 12+ (Apple Silicon)**: Download `OpenBar-v0.18.0-macos-arm64.dmg` and drag `OpenBar.app` into **Applications** before opening.
 - **Windows 10 / 11 (x64)**: Download `OpenBar-v0.18.0-windows-x64.zip`, extract to a user-writable folder (avoid `Program Files` so in-app updates can replace the binary), and launch `OpenBar.exe`.
-- **Language & self-updates**: Follows OS locale automatically (English or Simplified Chinese; switchable under **Settings › Canvas › Language**). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
+- **Language & self-updates**: Follows OS locale automatically (English or Simplified Chinese; switchable under **Settings › Appearance › Language**). Checks GitHub on startup and every 12 hours, applying Ed25519-verified binary delta patches via **Settings › About**.
 
 ### Build from Source
 

@@ -260,6 +260,29 @@ func TestValueTags(t *testing.T) {
 		}
 	}
 	check(true)
+	before := tt.Image()
+	a.set.Chart.IndLegendValues = false
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	check(true)
+	for _, ind := range []*indicator{ma, rsi} {
+		kind := kindOfMust(t, ind.Kind)
+		if tt.HasText(a.valueText(kind, a.seriesFor(ind).at(0, n-1))) {
+			t.Fatalf("%s still has a status line readout", kind.short)
+		}
+		if _, ok := tt.Find(kind.short + " " + ind.paramText()); !ok {
+			t.Fatalf("%s lost its name or parameters", kind.short)
+		}
+	}
+	for _, r := range []ui.Rect{
+		{X: chartLeft(a), Y: chartTop(a) + 80, W: a.plotW + axisW, H: a.plotH - 80},
+		{X: chartLeft(a), Y: chartTop(a) + panes[0].y + 28, W: a.plotW + axisW, H: panes[0].h - 28},
+	} {
+		if changed := pixelDiffCount(before, tt.Image(), r); changed != 0 {
+			t.Fatalf("hiding status line values changed %d plot/axis pixels in %v", changed, r)
+		}
+	}
 	a.set.Chart.IndValues = false
 	a.publishUI()
 	tt.Frame()

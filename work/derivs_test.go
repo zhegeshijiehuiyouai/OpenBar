@@ -187,6 +187,32 @@ func TestOpenInterestPane(t *testing.T) {
 		}
 	}
 	shot(t, tt, "oi-pane")
+	openSettings(t, tt, "状态行")
+	click(t, tt, "数值")
+	a.deriv.live[len(a.deriv.live)-1].OI += 1000
+	a.deriv.rev++
+	a.cell.repaintData()
+	tt.Frame()
+	tt.Frame()
+	updated := a.valueText(kindOfMust(t, "oi"), a.seriesFor(ind).at(0, len(a.bars)-1))
+	if tt.HasText(updated) {
+		t.Fatalf("a live update restored the hidden readout %q", updated)
+	}
+	for _, value := range []string{"1m ", "5m ", "15m ", "新多"} {
+		if tt.HasText(value) {
+			t.Fatalf("live readout still shows %q with status line values disabled", value)
+		}
+	}
+	if _, ok := tt.Find(strings.TrimSpace("OI " + ind.paramText())); !ok {
+		t.Fatal("hiding live values removed the indicator name")
+	}
+	if !tt.HasText("基差 +2.0 bp") {
+		t.Fatal("indicator values switch hid the symbol's funding readout")
+	}
+	click(t, tt, "取消")
+	if !tt.HasText("15m ") || !tt.HasText("新多") {
+		t.Fatal("cancel did not restore the live readout")
+	}
 
 	// Its change from bar to bar, in USDT.
 	ind.Params = []float64{1, 1}

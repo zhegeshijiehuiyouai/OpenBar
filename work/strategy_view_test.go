@@ -162,6 +162,13 @@ func TestStrategyTesterUI(t *testing.T) {
 	if !tt.HasText(wantPill) {
 		t.Fatalf("legend missing backtest return pill %q in %v", wantPill, tt.Texts())
 	}
+	a.set.Chart.IndLegendValues = false
+	a.publishUI()
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText(wantPill) {
+		t.Fatal("hiding indicator values removed the backtest return pill")
+	}
 	click(t, tt, "EMA Cross 策略回测")
 	if !a.stratOpen || !a.modalOpen() {
 		t.Fatal("clicking legend return pill did not open Strategy Tester")

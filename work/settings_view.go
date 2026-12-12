@@ -39,9 +39,10 @@ var settingsPages = []struct {
 	style bool
 }{
 	{"外观", lookIcon, (*application).lookPage, true},
-	{"K线", candleIcon, (*application).candlesPage, true},
-	{"图表", chartIcon, (*application).chartPage, true},
-	{"坐标", scaleIcon, (*application).scalesPage, true},
+	{"商品代码", candleIcon, (*application).candlesPage, true},
+	{"状态行", chartIcon, (*application).statusLinePage, true},
+	{"坐标和线条", scaleIcon, (*application).scalesPage, true},
+	{"版面", chartIcon, (*application).chartPage, true},
 	{"数据源", dataIcon, (*application).dataPage, false},
 	{"缓存管理", dataIcon, (*application).klineCachePage, false},
 	{"本地接口", apiIcon, (*application).apiPage, false},
@@ -401,11 +402,10 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 	})
 }
 
-// chartPage is the chart's own face: its background, lines, legend and
-// margins.
+// chartPage is the chart's background, lines and margins.
 func (a *application) chartPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
-	section(t, "背景和网格")
+	section(t, "图表基本样式")
 	row("背景", func() { a.well("背景", st.Background.or(k.bg), func(h hexColor) { st.Background = h }) })
 	a.checkRow(&st.VertGrid, "垂直网格线", func() {
 		a.well("垂直网格线颜色", st.VertColor.or(k.grid), func(h hexColor) { st.VertColor = h })
@@ -413,28 +413,16 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 	a.checkRow(&st.HorzGrid, "水平网格线", func() {
 		a.well("水平网格线颜色", st.HorzColor.or(k.grid), func(h hexColor) { st.HorzColor = h })
 	})
-	a.checkRow(&st.Breaks, "交易日分隔线", func() {
+	a.checkRow(&st.Breaks, "交易日间隔", func() {
 		a.well("分隔线颜色", st.BreakColor.or(k.breaks()), func(h hexColor) { st.BreakColor = h })
 		a.dropdown("分隔线线型", crossStyles, st.BreakStyle, func(v string) { st.BreakStyle = v }).Style(s.Width(120))
 		a.dropdown("分隔线粗细", lineWidths, strconv.Itoa(st.BreakWidth), func(v string) { st.BreakWidth, _ = strconv.Atoi(v) }).Style(s.Width(96))
 	})
-	row("十字光标", func() {
-		a.well("十字光标颜色", st.Cross.or(k.cross), func(h hexColor) { st.Cross = h })
-		a.dropdown("十字光标线型", crossStyles, st.CrossStyle, func(v string) { st.CrossStyle = v }).Style(s.Width(120))
+	row("十字线", func() {
+		a.well("十字线颜色", st.Cross.or(k.cross), func(h hexColor) { st.Cross = h })
+		a.dropdown("十字线线型", crossStyles, st.CrossStyle, func(v string) { st.CrossStyle = v }).Style(s.Width(120))
 	})
 	a.checkRow(&st.Watermark, "水印", nil)
-
-	section(t, "图例")
-	a.checkRow(&st.Title, "商品名称和周期", nil)
-	if st.Title {
-		ui.Row().Style(s.Width(s.Fill), s.MinHeight(34), s.Padding(0, 0, 0, checkW), s.Align(s.Center)).Children(func() {
-			logoValue := ui.NewSignal(st.Logo)
-			ui.Checkbox(logoValue, lang.T("商品图标")).OnChange(func() { st.Logo = logoValue.Peek() }).Key("check-商品图标")
-		})
-	}
-	a.checkRow(&st.Values, "开高低收", nil)
-	a.checkRow(&st.Change, "K线涨跌", nil)
-	a.checkRow(&st.VolumeValue, "成交量", nil)
 
 	section(t, "边距")
 	margin := func(name string, v *float64, hi float64, unit string) {
@@ -448,6 +436,20 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 	margin("底部", &st.BottomMargin, 60, "%")
 	margin("右侧", &st.RightBars, 200, "根K线")
 	a.checkRow(&st.LockEdges, "拖动和缩放不越过首尾K线", nil)
+}
+
+func (a *application) statusLinePage(t *ui.Theme, k palette) {
+	st := &a.set.Chart
+	section(t, "商品代码")
+	if st.Title {
+		a.checkRow(&st.Logo, "Logo", nil)
+	}
+	a.checkRow(&st.Title, "标题", nil)
+	a.checkRow(&st.Values, "图表值", nil)
+	a.checkRow(&st.Change, "K线变化值", nil)
+	a.checkRow(&st.VolumeValue, "成交量", nil)
+	section(t, "指标")
+	a.checkRow(&st.IndLegendValues, "数值", nil)
 }
 
 // scalesPage is the price and time axes: how they scale, what they label,

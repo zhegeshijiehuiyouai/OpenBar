@@ -200,33 +200,41 @@ func TestIndicatorListDeletes(t *testing.T) {
 // A row's buttons hide, set up and delete its indicator, and stay where they
 // are while the values beside them change as the pointer goes to them.
 func TestLegendButtons(t *testing.T) {
-	a := withIndicators("ma", "macd")
-	tt := newTester(a, true)
-	if tt.HasText("指标设置") {
-		t.Fatal("buttons show without the pointer on a row")
-	}
-	hoverRow(t, tt, "MACD 12 26 9")
-	gear, _ := tt.Find("指标设置")
-	tt.MoveTo(testPoint(gear.X+gear.W/2, gear.Y+gear.H/2))
-	tt.Frame()
-	if moved, _ := tt.Find("指标设置"); moved != gear {
-		t.Fatalf("the settings button moved from %v to %v under the pointer", gear, moved)
-	}
-	click(t, tt, "隐藏指标")
-	macd := a.indicatorByID(a.indicators[1].ID)
-	if !macd.Hidden || !tt.HasText("显示指标") {
-		t.Fatal("隐藏指标 left it shown")
-	}
-	click(t, tt, "显示指标")
-	if macd.Hidden {
-		t.Fatal("显示指标 left it hidden")
-	}
-	hoverRow(t, tt, "MA 5")
-	id := a.indicators[0].ID
-	a.seriesFor(&a.indicators[0])
-	click(t, tt, "删除指标")
-	if len(a.indicators) != 1 || a.indicators[0].Kind != "macd" || a.series[id] != nil {
-		t.Fatalf("after 删除指标: %+v, cache kept %v", a.indicators, a.series[id] != nil)
+	for _, tc := range []struct {
+		name   string
+		values bool
+	}{{"on", true}, {"off", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := withIndicators("ma", "macd")
+			a.set.Chart.IndLegendValues = tc.values
+			tt := newTester(a, true)
+			if tt.HasText("指标设置") {
+				t.Fatal("buttons show without the pointer on a row")
+			}
+			hoverRow(t, tt, "MACD 12 26 9")
+			gear, _ := tt.Find("指标设置")
+			tt.MoveTo(testPoint(gear.X+gear.W/2, gear.Y+gear.H/2))
+			tt.Frame()
+			if moved, _ := tt.Find("指标设置"); moved != gear {
+				t.Fatalf("the settings button moved from %v to %v under the pointer", gear, moved)
+			}
+			click(t, tt, "隐藏指标")
+			macd := a.indicatorByID(a.indicators[1].ID)
+			if !macd.Hidden || !tt.HasText("显示指标") {
+				t.Fatal("隐藏指标 left it shown")
+			}
+			click(t, tt, "显示指标")
+			if macd.Hidden {
+				t.Fatal("显示指标 left it hidden")
+			}
+			hoverRow(t, tt, "MA 5")
+			id := a.indicators[0].ID
+			a.seriesFor(&a.indicators[0])
+			click(t, tt, "删除指标")
+			if len(a.indicators) != 1 || a.indicators[0].Kind != "macd" || a.series[id] != nil {
+				t.Fatalf("after 删除指标: %+v, cache kept %v", a.indicators, a.series[id] != nil)
+			}
+		})
 	}
 }
 
