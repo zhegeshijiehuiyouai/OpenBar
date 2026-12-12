@@ -48,6 +48,7 @@ func main() {
 	a := newApplication(set, file, bin, func(fn func()) {
 		mygo.App.WhenReady(func() { win.Update(fn) })
 	})
+	a.east.MinuteHistory = true
 	a.postModel = mygo.App.WhenReady
 	a.upd = myGoUpdates()
 	a.icons.dir = iconDir()

@@ -235,6 +235,18 @@ func (e Eastmoney) Klines(ctx context.Context, symbol, interval string, end int6
 			err = fmt.Errorf("%w; tencent: %v", err, terr)
 		}
 	}
+	if interval == "1m" && in.Loc == shanghai && e.hasTDX() && (err != nil || len(bars) < limit) {
+		before := end
+		if len(bars) > 0 {
+			before = bars[0].T - 1
+		}
+		older, terr := e.tdxKlines(ctx, in, before, limit-len(bars))
+		if terr == nil {
+			bars, err = append(older, bars...), nil
+		} else {
+			return nil, fmt.Errorf("minute history: %w", terr)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

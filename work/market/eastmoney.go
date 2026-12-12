@@ -30,6 +30,10 @@ type Eastmoney struct {
 	// when Eastmoney does not answer; "" Tencent's own while His and Push are
 	// Eastmoney's, and none when they are not.
 	Tencent string
+	// MinuteHistory enables the public TDX servers for older A-share minutes.
+	// TDX overrides their address, including for local TCP tests.
+	MinuteHistory bool
+	TDX           string
 	// Raw asks for days, weeks and months as traded (不复权), not adjusted
 	// for dividends and splits from the newest back (前复权).
 	Raw bool
