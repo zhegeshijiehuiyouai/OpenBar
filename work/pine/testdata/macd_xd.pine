@@ -1,0 +1,444 @@
+//@version=6
+indicator(title="MACD XD Enhanced + ADX Filter", shorttitle="MACD XD+ (ADX Filtered)", overlay=false, max_labels_count=500, max_bars_back=4990)
+
+// -----------------------------------------------------------------------------
+// 内嵌库函数
+// -----------------------------------------------------------------------------
+// This source code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// Copyright (c) loxx. Adapted from loxx/loxxrsx/1 and loxx/loxxmas/1.
+// Only the functions used by this indicator are included.
+
+local_rsx(float src, int len)=>
+    src_out = 100 * src
+    mom0 = ta.change(src_out)
+    moa0 = math.abs(mom0)
+    Kg = 3 / (len + 2.0)
+    Hg = 1 - Kg
+ 
+    //mom
+    f28 = 0.0, f30 = 0.0
+    f28 := Kg * mom0 + Hg * nz(f28[1])
+    f30 := Hg * nz(f30[1]) + Kg * f28
+    mom1 = f28 * 1.5 - f30 * 0.5
+ 
+    f38 = 0.0, f40 = 0.0
+    f38 := Hg * nz(f38[1]) + Kg * mom1
+    f40 := Kg * f38 + Hg * nz(f40[1])
+    mom2 = f38 * 1.5 - f40 * 0.5
+ 
+    f48 = 0.0, f50 = 0.0
+    f48 := Hg * nz(f48[1]) + Kg * mom2
+    f50 := Kg * f48 + Hg * nz(f50[1])
+    mom_out = f48 * 1.5 - f50 * 0.5
+ 
+    //moa
+    f58 = 0.0, f60 = 0.0
+    f58 := Hg * nz(f58[1]) + Kg * moa0
+    f60 := Kg * f58 + Hg * nz(f60[1])
+    moa1 = f58 * 1.5 - f60 * 0.5
+ 
+    f68 = 0.0, f70 = 0.0
+    f68 := Hg * nz(f68[1]) + Kg * moa1
+    f70 := Kg * f68 + Hg * nz(f70[1])
+    moa2 = f68 * 1.5 - f70 * 0.5
+ 
+    f78 = 0.0, f80 = 0.0
+    f78 := Hg * nz(f78[1]) + Kg * moa2
+    f80 := Kg * f78 + Hg * nz(f80[1])
+    moa_out = f78 * 1.5 - f80 * 0.5
+ 
+    rsiout = math.max(math.min((mom_out / moa_out + 1.0) * 50.0, 100.00), 0.00)
+    rsiout
+
+local_nonlagma(float src, int len)=>
+    cycle = 4.0
+    coeff = 3.0 * math.pi
+    phase = len - 1.0
+    _len = int(len * cycle + phase)
+    weight = 0., alfa = 0., out = 0.
+    alphas = array.new_float(_len, 0)
+    for k = 0 to _len - 1
+        t = 0.
+        t := k <= phase - 1 ?  1.0 * k / (phase - 1) : 1.0 + (k - phase + 1) * (2.0 * cycle - 1.0) / (cycle * len -1.0)
+        beta = math.cos(math.pi * t)
+        g = 1.0/(coeff * t + 1)
+        g := t <= 0.5  ? 1 : g
+        array.set(alphas, k, g * beta)
+        weight += array.get(alphas, k)
+    if (weight > 0)  
+        sum = 0.
+        for k = 0 to _len - 1
+            sum += array.get(alphas, k) * nz(src[k])
+        out := (sum / weight)
+    [out, out[1], false]
+
+// Copyright (c) HeWhoMustNotBeNamed. Adapted from HeWhoMustNotBeNamed/ta/1.
+// The moving-average dispatch is inlined from ma() and customseries().
+local_rteu_ma(float source, simple string maType, simple int length) =>
+    switch maType
+        "ema" => ta.ema(source, length)
+        "sma" => ta.sma(source, length)
+        "rma" => ta.rma(source, length)
+        "hma" => ta.hma(source, length)
+        "wma" => ta.wma(source, length)
+        "vwma" => ta.vwma(source, length)
+        "swma" => ta.swma(source)
+        "linreg" => ta.linreg(source, length, 0)
+        "median" => ta.median(source, length)
+        "mom" => ta.mom(source, length)
+        "percentrank" => ta.percentrank(source, length)
+        // highlow follows the original library's price high/low midpoint.
+        => (ta.highest(length) + ta.lowest(length)) / 2
+
+// -----------------------------------------------------------------------------
+// 输入设置
+// -----------------------------------------------------------------------------
+grp_switch = "00 开关"
+grp_macd = "01 MACD相关"
+grp_res = "02 超买超卖共振区域"
+grp_stoch = "03 Stoch RSI"
+
+//----------总开关
+show_macd_lines = input.bool(true, "显示 MACD/信号线", group=grp_switch, inline="macd")
+show_hist = input.bool(true, "显示直方图", group=grp_switch, inline="macd")
+show_area = input.bool(true, "显示直方图面积", group=grp_switch, inline="hist")
+show_white_signal = input.bool(true, "显示StochRSI+MACD共振高亮柱", group=grp_switch)
+show_resonance_bg = input.bool(true, "显示叠加指标超买超卖竖向阴影", group=grp_switch)
+show_resonance_lines = input.bool(true, "显示共振辅助线(RSX)", group=grp_switch)
+ADXTV_showBackground = input.bool(true, "启用 ADX 强趋势过滤", group=grp_switch)
+show_stoch_rsi = input.bool(true, "显示 Stoch RSI K/D", group=grp_switch)
+
+//----------MACD相关
+src = input.source(title="来源", group=grp_macd, defval=close)
+sma_source = input.string(title="震荡 MA 类型", group=grp_macd, defval="EMA", options=["SMA", "EMA"])
+sma_signal = input.string(title="信号线 MA 类型", group=grp_macd, defval="EMA", options=["SMA", "EMA"])
+fast_length1 = input.int(title="快线长度", group=grp_macd, defval=12)
+slow_length1 = input.int(title="慢线长度", group=grp_macd, defval=26)
+signal_length1 = input.int(title="信号平滑", group=grp_macd, minval = 1, maxval = 50, defval = 9)
+macd_ratio = input.float(title="MACD 和信号线显示比例", group=grp_macd, minval = 0.2, maxval = 3.0, defval = 1.0)
+hist_ratio = input.float(title="直方图显示比例", group=grp_macd, minval = 0.5, maxval = 3.0, defval = 2.0)
+scale_ratio = input.float(0.4, "叠加指标缩放比例", minval=0.1, maxval=2.0, step=0.1, group=grp_macd, tooltip="调整RSX、Stoch RSI相对于MACD的显示幅度")
+col_macd1 = input.color(color.blue, "MACD 线", group=grp_macd, inline="MACD")
+col_signal1 = input.color(#FF5252, "信号线", group=grp_macd, inline="MACD")
+col_signal_highlight = input.color(color.white, "共振高亮柱颜色", group=grp_macd)
+col_grow_above = input.color(#26A69A, "零轴上方 上升", group=grp_macd, inline="Above")
+col_fall_above = input.color(#B2DFDB, "下降", group=grp_macd, inline="Above")
+col_grow_below = input.color(#FFCDD2, "零轴下方 上升", group=grp_macd, inline="Below")
+col_fall_below = input.color(#FF5252, "下降", group=grp_macd, inline="Below")
+col_sum_above = input.color(#26A69A, "零轴上方面积之和", group=grp_macd, inline="Sum")
+col_sum_below = input.color(#FF5252, "零轴下方面积之和", group=grp_macd, inline="Sum")
+fontSize = input.string(title="直方图面积字体大小", group=grp_macd, defval=size.normal, options=[size.small, size.normal, size.large])
+manual_ratio = input.bool(false, "手动调整面积倍数", group=grp_macd, inline="Ratio")
+ratio0 = input.float(title="倍数", group=grp_macd, defval=100.0, minval=1.0, maxval=1000000.0, inline="Ratio")
+show_decimal = input.bool(true, "显示面积小数位", group=grp_macd)
+pos_up = input.float(title="面积显示位置 零轴上", group=grp_macd, defval=1.2, minval=1.0, maxval=10.0, inline="Position")
+pos_down = input.float(title="零轴下", group=grp_macd, defval=1.75, minval=1.0, maxval=10.0, inline="Position")
+
+//----------超买超卖共振区域
+bg_color = input.color(color.new(color.white, 74), "竖向阴影颜色", group=grp_res)
+ADXTV_len = input.int(14, "ADX 长度", group=grp_res)
+ADXTV_trendThreshold = input.int(25, "ADX趋势强度阈值", minval=10, maxval=50, group=grp_res)
+rsx_color = input.color(color.new(color.silver, 0), "RSX颜色", group=grp_res)
+rsx_per = input.int(5, "RSX Fisher Period", group=grp_res)
+rsx_src = input.source(close, "RSX Fisher Source", group=grp_res)
+rsx_nlper = input.int(15, "RSX Non-Lag MA Period", group=grp_res)
+rsx_Level1 = input.float(.9, "RSX Upper Level", group=grp_res)
+rsx_Level3 = input.float(-.9, "RSX Lower Level", group=grp_res)
+rteu_threshold = input.int(20, title="RTEU Exhaustion Threshold", minval=1, maxval=50, group=grp_res)
+rteu_smoothType = input.string("ema", title="RTEU Smoothing Type", options=["sma", "ema", "hma", "rma", "wma", "vwma", "swma", "highlow", "linreg", "median", "mom", "percentrank"], group=grp_res)
+rteu_average_ma = input.int(3, "RTEU Average Formula MA", group=grp_res)
+rteu_shortLength = input.int(title="RTEU Fast Length", defval=21, group=grp_res)
+rteu_shortSmoothingLength = input.int(7, title="RTEU Fast Smoothing Length", group=grp_res)
+rteu_longLength = input.int(112, title="RTEU Slow Length", minval=1, group=grp_res)
+rteu_longSmoothingLength = input.int(3, title="RTEU Slow Smoothing Length", group=grp_res)
+rteu_formula = input.string("Standard (2 Period)", "RTEU Formula", options=["Standard (2 Period)", "Average"], group=grp_res)
+pai_src_input = input.source(close, "PAI Source", group=grp_res)
+pai_len = input.int(20, "PAI Stochastic", group=grp_res, inline="Stoch")
+pai_smooth = input.int(3, "", group=grp_res, inline="Stoch")
+pai_dis0 = "Standard Deviation"
+pai_dis1 = "Variance"
+pai_dis2 = "Coefficient of Variation"
+pai_dis3 = "Signal-to-Noise"
+pai_dis4 = "Signal-to-Noise²"
+pai_dis5 = "Index of Dispersion"
+pai_dis6 = "Efficiency"
+pai_dis7 = "High-Low Range"
+pai_dis_method = input.string(pai_dis0, "PAI Dispersion", options=[pai_dis0, pai_dis1, pai_dis2, pai_dis3, pai_dis4, pai_dis5, pai_dis6, pai_dis7], group=grp_res, inline="Dispersion")
+pai_dis_len = input.int(20, "", group=grp_res, inline="Dispersion")
+DPOZ_length = input.int(33, "DPOZ Length", minval=1, group=grp_res, inline="DPOZ")
+DPOZ_smoothFactor = input.int(5, "DPOZ Smoothing", minval=1, group=grp_res, inline="DPOZ")
+rteu_use_average = rteu_formula == "Average"
+
+//----------Stoch RSI
+rsro_color = input.color(color.new(color.silver, 0), "Stoch RSI颜色", group=grp_stoch)
+rsro_smoothK = input.int(3, minval=1, title="Smooth K", group=grp_stoch)
+rsro_smoothD = input.int(3, minval=1, title="Smooth D", group=grp_stoch)
+rsro_lengthRSI = input.int(14, minval=1, title="RSI Length", group=grp_stoch)
+rsro_lengthStoch = input.int(14, minval=1, title="Stochastic Length", group=grp_stoch)
+rsro_src1 = input.source(close, title="RSI Source", group=grp_stoch)
+
+// -----------------------------------------------------------------------------
+// MACD Calculations
+// -----------------------------------------------------------------------------
+fast_ma = sma_source == "SMA" ? ta.sma(src, fast_length1) : ta.ema(src, fast_length1)
+slow_ma = sma_source == "SMA" ? ta.sma(src, slow_length1) : ta.ema(src, slow_length1)
+macd1 = fast_ma - slow_ma
+signal1 = sma_signal == "SMA" ? ta.sma(macd1, signal_length1) : ta.ema(macd1, signal_length1)
+hist1 = macd1 - signal1
+
+var ratio = close<10.0 ? 1000.0/close : 1.0
+if manual_ratio
+    ratio := ratio0
+show_hist_area = show_hist and show_area
+
+// 按爱交易截图的实际颜色绘制：四种状态均使用实心原色
+hist_prev = nz(hist1[1], hist1)
+hist_rising = hist1 >= 0 ? hist1 >= hist_prev : hist1 > hist_prev
+hist_base_color = hist1 >= 0 ? (hist_rising ? col_grow_above : col_fall_above) : (hist_rising ? col_grow_below : col_fall_below)
+plot(0, title="零轴", color=color.new(color.gray, 30))
+plot(show_macd_lines ? macd1*macd_ratio : na, title="MACD 线", color=col_macd1, linewidth=1)
+plot(show_macd_lines ? signal1*macd_ratio : na, title="信号线", color=col_signal1, linewidth=1)
+
+/// Histogram sums ///
+var histM = float(na), var sum = float(na), var barM = int(na), var label lSum = na
+
+if hist1[1] * hist1 < 0
+    if show_hist_area
+        if show_decimal
+            label.new(barM, sum>0?(histM*hist_ratio*pos_up):(histM*hist_ratio*pos_down), sum>0?str.format("{0,number,#.#}",sum*macd_ratio):str.format("{0,number,#.#}",sum*(-macd_ratio)), style=label.style_none, textcolor=sum>0?col_sum_above:col_sum_below, yloc=yloc.price, size=fontSize)
+        else
+            label.new(barM, sum>0?(histM*hist_ratio*pos_up):(histM*hist_ratio*pos_down), sum>0?str.format("{0,number,integer}",sum*macd_ratio):str.format("{0,number,integer}",sum*(-macd_ratio)), style=label.style_none, textcolor=sum>0?col_sum_above:col_sum_below, yloc=yloc.price, size=fontSize)
+    sum := hist1 * ratio
+    histM := hist1
+    barM := bar_index
+else
+    if hist1 > 0 and hist1 >= histM or hist1 < 0 and hist1 <= histM
+        histM := hist1
+        barM := bar_index
+    sum := sum + hist1 * ratio
+    if show_hist_area
+        label.delete(lSum)
+        if show_decimal
+            lSum := label.new(barM, sum>0?(histM*hist_ratio*pos_up):(histM*hist_ratio*pos_down), sum>0?str.format("{0,number,#.#}",sum*macd_ratio):str.format("{0,number,#.#}",sum*(-macd_ratio)), style=label.style_none, textcolor=sum>0?col_sum_above:col_sum_below, yloc=yloc.price, size=fontSize)
+        else
+            lSum := label.new(barM, sum>0?(histM*hist_ratio*pos_up):(histM*hist_ratio*pos_down), sum>0?str.format("{0,number,integer}",sum*macd_ratio):str.format("{0,number,integer}",sum*(-macd_ratio)), style=label.style_none, textcolor=sum>0?col_sum_above:col_sum_below, yloc=yloc.price, size=fontSize)
+
+//-----------------------------------------------------------------------------
+// 动态缩放计算 - 基于MACD指标的范围
+//-----------------------------------------------------------------------------
+// 计算MACD指标的动态范围（使用最近100根K线）
+lookback = 100
+macd_max = ta.highest(math.max(macd1*macd_ratio, signal1*macd_ratio, hist1*hist_ratio), lookback)
+macd_min = ta.lowest(math.min(macd1*macd_ratio, signal1*macd_ratio, hist1*hist_ratio), lookback)
+macd_range = macd_max - macd_min
+
+
+// 为了更好的视觉效果，稍微扩大范围
+scale_factor = na(macd_range) or macd_range == 0 ? 1.0 : macd_range * scale_ratio  // 缩放因子（通过scale_ratio参数调整）
+
+//-----------------------------------------------------------------------------
+// ADX Trend Visualizer Calculation
+//-----------------------------------------------------------------------------
+ADXTV_TrueRange = math.max(math.max(high - low, math.abs(high - nz(close[1]))), math.abs(low - nz(close[1])))
+ADXTV_DirectionalMovementPlus = high - nz(high[1]) > nz(low[1]) - low ? math.max(high - nz(high[1]), 0) : 0
+ADXTV_DirectionalMovementMinus = nz(low[1]) - low > high - nz(high[1]) ? math.max(nz(low[1]) - low, 0) : 0
+
+// Custom Smoothing from File 2
+ADXTV_SmoothedTrueRange = 0.0
+ADXTV_SmoothedTrueRange := nz(ADXTV_SmoothedTrueRange[1]) - nz(ADXTV_SmoothedTrueRange[1]) / ADXTV_len + ADXTV_TrueRange
+
+ADXTV_SmoothedDirectionalMovementPlus = 0.0
+ADXTV_SmoothedDirectionalMovementPlus := nz(ADXTV_SmoothedDirectionalMovementPlus[1]) - nz(ADXTV_SmoothedDirectionalMovementPlus[1]) / ADXTV_len + ADXTV_DirectionalMovementPlus
+
+ADXTV_SmoothedDirectionalMovementMinus = 0.0
+ADXTV_SmoothedDirectionalMovementMinus := nz(ADXTV_SmoothedDirectionalMovementMinus[1]) - nz(ADXTV_SmoothedDirectionalMovementMinus[1]) / ADXTV_len + ADXTV_DirectionalMovementMinus
+
+ADXTV_DIPlus = ADXTV_SmoothedDirectionalMovementPlus / ADXTV_SmoothedTrueRange * 100
+ADXTV_DIMinus = ADXTV_SmoothedDirectionalMovementMinus / ADXTV_SmoothedTrueRange * 100
+ADXTV_DX = math.abs(ADXTV_DIPlus - ADXTV_DIMinus) / (ADXTV_DIPlus + ADXTV_DIMinus) * 100
+ADXTV_ADX = ta.sma(ADXTV_DX, ADXTV_len)
+
+// 阴影绘制逻辑判定
+ADXTV_isStrongTrend = ADXTV_ADX > ADXTV_trendThreshold * 1.5
+// 判断是否绘制ADX阴影 (如果启用了开关，则必须是强趋势才算"绘制阴影")
+ADXTV_hasShadow = ADXTV_showBackground ? ADXTV_isStrongTrend : true
+
+//-----------------------------------------------------------------------------
+// Non-Lag Inverse Fisher Transform of RSX [Loxx]
+//-----------------------------------------------------------------------------
+// RSX计算
+rsx_rsi = local_rsx(rsx_src, rsx_per)
+[rsx_avg, _, _] = local_nonlagma(0.1 * (rsx_rsi - 50), rsx_nlper)
+rsx_fish = (math.exp(2 * rsx_avg) - 1) / (math.exp(2 * rsx_avg) + 1)
+
+// 动态缩放RSX到MACD范围
+rsx_fish_scaled = rsx_fish * scale_factor + 0  // 以0轴为中心
+
+//-----------------------------------------------------------------------------
+// RSI/Stoch RSI
+//-----------------------------------------------------------------------------
+// RSI/Stoch RSI计算
+rsro_rsi1 = ta.rsi(rsro_src1, rsro_lengthRSI)
+rsro_k = ta.sma(ta.stoch(rsro_rsi1, rsro_rsi1, rsro_rsi1, rsro_lengthStoch), rsro_smoothK)
+rsro_d = ta.sma(rsro_k, rsro_smoothD)
+
+// 动态缩放Stoch RSI到MACD范围（0-100映射到MACD范围）
+stoch_scale = scale_factor * 2 / 100  // 因为StochRSI的范围是0-100
+rsro_k_scaled = (rsro_k - 50) * stoch_scale + 0  // 中心化并缩放
+rsro_d_scaled = (rsro_d - 50) * stoch_scale + 0  // 中心化并缩放
+
+//-----------------------------------------------------------------------------
+// StochRSI + MACD 共振信号 - 绘制直方图
+//-----------------------------------------------------------------------------
+// 所有时间周期均使用当前图表周期的 MACD 和 Stoch RSI 判断
+stoch_down = rsro_k < rsro_k[1] or rsro_d < rsro_d[1]
+stoch_up   = rsro_k > rsro_k[1] or rsro_d > rsro_d[1]
+short_signal_raw = hist1 >= 0 and hist1 < hist1[1] and stoch_down
+long_signal_raw  = hist1 <= 0 and hist1 > hist1[1] and stoch_up
+
+// 当前周期满足条件即可高亮，不要求跨周期共振
+short_signal = show_white_signal and short_signal_raw
+long_signal = show_white_signal and long_signal_raw
+white_signal = short_signal or long_signal
+
+// 高亮柱默认纯白；填充和边框统一为不透明颜色，避免背景将柱体颜色混暗
+hist_final_color = color.new(white_signal ? col_signal_highlight : hist_base_color, 0)
+
+hist_plot = show_hist ? hist1*hist_ratio : na
+hist_zero = show_hist ? 0 : na
+plotcandle(hist_plot, hist_plot, hist_zero, hist_zero, title="直方图", color=hist_final_color, bordercolor=hist_final_color, wickcolor=na)
+
+//-----------------------------------------------------------------------------
+// Price Action Index
+//-----------------------------------------------------------------------------
+// Methods of Dispersion
+pai_f_dis0(pai_src, pai_len) => ta.stdev(pai_src, pai_len)
+pai_f_dis1(pai_src, pai_len) => ta.variance(pai_src, pai_len)
+pai_f_dis2(pai_src, pai_len) => ta.stdev(pai_src, pai_len) / ta.sma(pai_src, pai_len)
+pai_f_dis3(pai_src, pai_len) => ta.sma(pai_src, pai_len) / ta.stdev(pai_src, pai_len)
+pai_f_dis4(pai_src, pai_len) => math.pow(ta.sma(pai_src, pai_len), 2) / math.pow(ta.stdev(pai_src, pai_len), 2)
+pai_f_dis5(pai_src, pai_len) => math.pow(ta.variance(pai_src, pai_len), 2) / ta.sma(pai_src, pai_len)
+pai_f_dis6(pai_src, pai_len) => math.pow(ta.stdev(pai_src, pai_len), 2) / math.pow(ta.sma(pai_src, pai_len), 2)
+pai_f_dis7(pai_src, pai_len) => ta.highest(pai_len) - ta.lowest(pai_len)
+
+// PAI Calcs
+pai_pai(series_src, len) =>
+    pai_disp = pai_f_dis0(series_src, pai_dis_len)
+    if pai_dis_method == pai_dis1
+        pai_disp := pai_f_dis1(series_src, pai_dis_len)
+    else if pai_dis_method == pai_dis2
+        pai_disp := pai_f_dis2(series_src, pai_dis_len)
+    else if pai_dis_method == pai_dis3
+        pai_disp := -pai_f_dis3(series_src, pai_dis_len)
+    else if pai_dis_method == pai_dis4
+        pai_disp := -pai_f_dis4(series_src, pai_dis_len)
+    else if pai_dis_method == pai_dis5
+        pai_disp := pai_f_dis5(series_src, pai_dis_len)
+    else if pai_dis_method == pai_dis6
+        pai_disp := pai_f_dis6(series_src, pai_dis_len)
+    else if pai_dis_method == pai_dis7
+        pai_disp := pai_f_dis7(series_src, pai_dis_len)
+
+    pai_price_stoch = ta.sma(ta.stoch(close, high, low, len), pai_smooth)
+    pai_source_stoch = ta.sma(ta.stoch(series_src, series_src, series_src, len), pai_smooth)
+    pai_P = ((series_src == close ? pai_price_stoch : pai_source_stoch) - 50) / 50
+    pai_V = ta.stoch(pai_disp, pai_disp, pai_disp, len)
+    pai_P * pai_V
+
+pai_Z = pai_pai(pai_src_input, pai_len)
+pai_Z_scaled = 0.5 * pai_Z + 50
+
+//-----------------------------------------------------------------------------
+// DPOZ
+//-----------------------------------------------------------------------------
+// DPOZ Functions
+DPOZ_trueRange(DPOZ_h, DPOZ_l, DPOZ_c) =>
+    DPOZ_tr1 = DPOZ_h - DPOZ_l
+    DPOZ_tr2 = math.abs(DPOZ_h - DPOZ_c[1])
+    DPOZ_tr3 = math.abs(DPOZ_l - DPOZ_c[1])
+    math.max(DPOZ_tr1, DPOZ_tr2, DPOZ_tr3)
+
+DPOZ_bollingerBands(DPOZ_src, DPOZ_length, DPOZ_mult) =>
+    DPOZ_basis = ta.sma(DPOZ_src, DPOZ_length)
+    DPOZ_dev = DPOZ_mult * ta.stdev(DPOZ_src, DPOZ_length)
+    DPOZ_upper = DPOZ_basis + DPOZ_dev
+    DPOZ_lower = DPOZ_basis - DPOZ_dev
+    [DPOZ_upper, DPOZ_lower]
+
+// DPOZ Calculations
+DPOZ_volAdjPrice = ta.ema(DPOZ_trueRange(high, low, close), DPOZ_length)
+DPOZ_priceChange = (close - close[DPOZ_length])
+DPOZ_priceDelta  = (close - DPOZ_volAdjPrice)
+DPOZ_oscillator  = ta.ema(math.avg(DPOZ_priceDelta, DPOZ_priceChange), DPOZ_smoothFactor)
+
+[DPOZ_bbHighExp, DPOZ_bbLowExp] = DPOZ_bollingerBands(DPOZ_oscillator, DPOZ_length*5, 2)
+
+//-----------------------------------------------------------------------------
+// 绘制附加指标
+//-----------------------------------------------------------------------------
+plot(show_resonance_lines ? rsx_fish_scaled : na, "RSX", color = rsx_color, linewidth = 1)
+
+plot(show_stoch_rsi ? rsro_k_scaled : na, "StochRSI K", color=rsro_color, style=plot.style_stepline, linewidth = 1)
+plot(show_stoch_rsi ? rsro_d_scaled : na, "StochRSI D", color=rsro_color, style=plot.style_stepline, linewidth = 1)
+
+rsx_upper_line = rsx_Level1 * scale_factor
+rsx_lower_line = rsx_Level3 * scale_factor
+plot(show_resonance_lines ? rsx_upper_line : na, "RSX Upper Level", color=color.new(color.gray, 85), style=plot.style_line, linewidth=1, display=display.all)
+hline(0, "Zero Line", color=color.new(color.gray, 90), linestyle=hline.style_dotted)
+plot(show_resonance_lines ? rsx_lower_line : na, "RSX Lower Level", color=color.new(color.gray, 85), style=plot.style_line, linewidth=1, display=display.all)
+
+//-----------------------------------------------------------------------------
+// RTEU Logical Implementation
+//-----------------------------------------------------------------------------
+rteu_pr(length) =>
+    float max = ta.highest(length)
+    float min = ta.lowest(length)
+    100 * (src - max) / (max - min)
+
+float rteu_s_percentR = rteu_pr(rteu_shortLength)
+float rteu_l_percentR = rteu_pr(rteu_longLength)
+float rteu_avg_percentR = math.avg(rteu_s_percentR, rteu_l_percentR)
+
+if rteu_shortSmoothingLength > 1
+    rteu_s_percentR := local_rteu_ma(rteu_s_percentR, rteu_smoothType, rteu_shortSmoothingLength)
+if rteu_longSmoothingLength > 1
+    rteu_l_percentR := local_rteu_ma(rteu_l_percentR, rteu_smoothType, rteu_longSmoothingLength)
+if rteu_average_ma > 1
+    rteu_avg_percentR := local_rteu_ma(rteu_avg_percentR, rteu_smoothType, rteu_average_ma)
+
+bool rteu_overbought = rteu_s_percentR >= -rteu_threshold and rteu_l_percentR >= -rteu_threshold
+bool rteu_oversold = rteu_s_percentR <= -100+rteu_threshold and rteu_l_percentR <= -100+rteu_threshold
+
+if rteu_use_average 
+    rteu_overbought := rteu_avg_percentR >= -rteu_threshold
+    rteu_oversold := rteu_avg_percentR <= -100+rteu_threshold
+
+bool rteu_ob_reversal = not rteu_overbought and rteu_overbought[1]
+bool rteu_os_reversal = not rteu_oversold and rteu_oversold[1]
+
+//-----------------------------------------------------------------------------
+// 超买超卖信号 + ADXTV 过滤逻辑
+//-----------------------------------------------------------------------------
+// 使用原始值判断超买超卖（未缩放）
+rsx_overbought = rsx_fish > rsx_Level1  // RSX超买
+rsx_oversold = rsx_fish < rsx_Level3    // RSX超卖
+pai_overbought = pai_Z_scaled > 70
+pai_oversold = pai_Z_scaled < 30
+dpoz_overbought = DPOZ_oscillator > DPOZ_bbHighExp
+dpoz_oversold = DPOZ_oscillator < DPOZ_bbLowExp
+
+// 原始超买超卖共振条件
+// 原始超买超卖共振条件
+raw_condition_overbought = show_resonance_bg and rsx_overbought and pai_overbought and dpoz_overbought and (rteu_overbought or rteu_ob_reversal)
+raw_condition_oversold = show_resonance_bg and rsx_oversold and pai_oversold and dpoz_oversold and (rteu_oversold or rteu_os_reversal)
+
+condition_overbought_resonance = raw_condition_overbought and ADXTV_hasShadow
+condition_oversold_resonance = raw_condition_oversold and ADXTV_hasShadow
+
+// 绘制背景色
+// PAI > 70 与 PAI < 30 互斥，同色背景合并后画面不变，节省 1 个绘图计数
+bgcolor(condition_overbought_resonance or condition_oversold_resonance ? bg_color : na, title="超买/超卖共振背景")
+
+// 添加告警 (使用融合后的条件)
+alertcondition(condition_overbought_resonance, title="RSX & PAI & DPOZ (ADX Filtered) 【做空信号】", message="MACD XD+: RSX, PAI 和 DPOZ 同时进入超买区域，且 ADX 趋势强劲！")
+alertcondition(condition_oversold_resonance, title="RSX & PAI & DPOZ (ADX Filtered) 【做多信号】", message="MACD XD+: RSX, PAI 和 DPOZ 同时进入超卖区域，且 ADX 趋势强劲！")
