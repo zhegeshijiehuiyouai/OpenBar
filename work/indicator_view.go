@@ -156,7 +156,6 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 				over++
 				if !a.indCollapsed {
 					a.legendRow(t, k, &a.indicators[j], kind, i, false, nil)
-					a.switches(t, k, &a.indicators[j], kind)
 				}
 			}
 		}
@@ -173,7 +172,6 @@ func (a *application) legends(t *ui.Theme, k palette, index *ui.Signal[int], hei
 		paneLegend.IgnoreInput(picking)
 		paneLegend.Children(func() {
 			a.legendRow(t, k, ind, kind, i, len(panes) > 1, dragging)
-			a.switches(t, k, ind, kind)
 		})
 	}
 	if len(panes) > 1 {
@@ -239,36 +237,6 @@ func (a *application) movePane(id, onto int64) {
 	// Taken out first, onto is one to the left going down: to is just past it.
 	a.indicators = slices.Insert(slices.Delete(slices.Clone(a.indicators), from, from+1), to, ind)
 	a.save()
-}
-
-var switchIcon = svg("<rect x='1.5' y='4.5' width='13' height='7' rx='3.5'/><circle cx='11' cy='8' r='1.6'/>")
-
-// switches, under ind's row in its legend once pinned there from the row,
-// are its switches (a script's input.bool) under their groups: a click
-// turns one on or off and the indicator works itself out again, its
-// settings not opened.
-func (a *application) switches(t *ui.Theme, k palette, ind *indicator, kind *indKind) {
-	if !ind.Toggles || len(kind.switches()) == 0 {
-		return
-	}
-	ui.Column().Key(fmt.Sprintf("switches-%d", ind.ID)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Margin(0, 0, 4, 8), mygostyle.Padding(4, 10), mygostyle.Gap(2), mygostyle.Radius(6), mygostyle.Background(a.set.Chart.Background.or(k.bg).Alpha(0.92)), mygostyle.BorderWidth(1), mygostyle.BorderColor(k.line)).Children(func() {
-		group := ""
-		for _, p := range kind.switches() {
-			pd := kind.params[p]
-			if pd.group != group {
-				group = pd.group
-				if group != "" {
-					ui.Text(group).Style(mygostyle.FontSize(11), mygostyle.TextColor(t.TextMuted), mygostyle.SingleLine(true), mygostyle.Margin(4, 0, 0, 0))
-				}
-			}
-			on := ind.Params[p] != 0
-			name := lang.T(pd.name)
-
-			onValue := ui.NewSignal(on)
-			ui.Checkbox(onValue, name).OnChange(func() { ind.Params[p] = map[bool]float64{true: 1, false: 0}[onValue.Peek()]; a.save() }).Key(fmt.Sprintf("switch-%d-%d", ind.ID, p)).Label(lang.F("开关 %s %s", kind.short, name))
-
-		}
-	})
 }
 
 // legendRow is ind's row in a legend: its name, parameters and values at
@@ -347,16 +315,6 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 					a.openIndicator(id)
 				}
 			})
-			if len(kind.switches()) > 0 {
-				label := "开关：在图例下展开"
-				if ind.Toggles {
-					label = "开关：收起"
-				}
-				legendButton(t, k, fmt.Sprintf("ind-switches-%d", id), label, switchIcon).OnClick(func() {
-					ind.Toggles = !ind.Toggles
-					a.save()
-				})
-			}
 			if a.canAlertIndicator(kind) {
 				legendButton(t, k, fmt.Sprintf("ind-alert-%d", id), "添加指标警报", bellIcon).OnClick(func() {
 					a.on(owner, func() { a.openIndicatorAlert(id) })
