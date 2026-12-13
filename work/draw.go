@@ -631,7 +631,8 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		if useLayer && state.owner != a.chartEl {
 			a.installChartLayer(a.cell, state)
 		}
-		active := useLayer && state.layer.Valid() && a.canCacheChart(r, hy, over) && max(r.W, r.H)*p.Scale() < 8192
+		background := a.set.Chart.Background.or(k.bg)
+		active := useLayer && state.layer.Valid() && background.A == 255 && a.canCacheChart(r, hy, over) && max(r.W, r.H)*p.Scale() < 8192
 		if active {
 			key := chartBaseKey{
 				box: r, dpi: p.Scale(), model: state.model, style: a.set.Chart, palette: k,
@@ -646,6 +647,8 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 			state.hx, state.hy, state.over = hx, hy, over
 			if !state.active || state.key != key || state.overlay.paneScaleChanged() || state.timer.deadline != 0 && p.Now().UnixMilli() >= state.timer.deadline {
 				state.active, state.key = true, key
+				// MyGo uses the layer background to enable subpixel text smoothing.
+				state.layer.Style(mygostyle.Background(background))
 				state.layer.Draw(state.paintBase)
 			}
 			*timer = barCountdown{}
@@ -653,6 +656,7 @@ func (a *application) drawChart(p *ui.Painter, r ui.Rect, k palette, hx, hy floa
 		}
 		if state.active {
 			state.active = false
+			state.layer.Style(mygostyle.Background(mygostyle.Transparent))
 			state.layer.Draw(state.paintBase)
 		}
 	}
@@ -693,7 +697,9 @@ func (a *application) drawChartBase(p *ui.Painter, r ui.Rect, k palette, hx, hy 
 	// mid is the middle of the device pixel at v, where a one-pixel line is sharp.
 	mid := func(v float32) float32 { return midPixel(v, s) }
 	snap := func(v float32) float32 { return float32(math.Round(float64(v*s))) / s }
-	p.Fill(r, st.Background.or(k.bg), 0)
+	if !retained {
+		p.Fill(r, st.Background.or(k.bg), 0)
+	}
 	p.Line(mid(plot.X+plot.W), r.Y, mid(plot.X+plot.W), r.Y+r.H, px, k.line)
 	p.Line(r.X, mid(bottom), r.X+r.W, mid(bottom), px, k.line)
 	for i, pn := range panes {

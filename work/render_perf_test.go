@@ -3,7 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"fmt"
-	"image"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -77,6 +77,28 @@ func TestChartCanvasCrosshair(t *testing.T) {
 					capture()
 					if cache && state.paints <= before {
 						t.Fatal("static base stayed stale after chart change")
+					}
+				}
+				for _, step := range []struct {
+					background s.Color
+					dragging   bool
+					retained   bool
+				}{
+					{s.Hex("#32527a"), false, true},
+					{s.Hex("#712d26"), true, false},
+					{s.Hex("#32527a80"), false, false},
+					{s.Hex("#32527a"), false, true},
+				} {
+					a.set.Chart.Background = hexColor(step.background)
+					a.drag = dragNone
+					if step.dragging {
+						a.drag = dragChart
+					}
+					a.chartEl.Repaint()
+					tt.Frame()
+					capture()
+					if cache && state.active != step.retained {
+						t.Errorf("retained = %t with background %v and dragging = %t, want %t", state.active, step.background, step.dragging, step.retained)
 					}
 				}
 				return frames
@@ -188,32 +210,62 @@ func TestRenderDeriveCache(t *testing.T) {
 }
 
 func TestRenderGradientQuads(t *testing.T) {
+	// Path masks also receive MyGo's platform text gamma correction. Check
+	// geometric pixel coverage directly instead of using those masks as an oracle.
 	for _, base := range []float32{3, 60} {
-		points := [][2]float32{{2, 10}, {12, 50}, {31, 14}, {59, 20}}
-		g := ui.LinearGradient{From: s.RGBA(30, 100, 220, .28), To: s.RGBA(30, 100, 220, .04), Angle: 180}
-		render := func(quads bool) *image.RGBA {
+		for _, scale := range []float32{1, 2} {
+			points := [][2]float32{{2, 10}, {12, 50}, {31, 14}, {59, 20}}
+			g := ui.LinearGradient{From: s.RGBA(30, 100, 220, .28), To: s.RGBA(30, 100, 220, .04), Angle: 180}
 			tt := ui.NewTester(func() {
 				ui.Box().Style(s.Width(64), s.Height(64)).Draw(func(p *ui.Painter, r ui.Rect) {
 					p.Fill(r, s.RGB(255, 255, 255), 0)
-					if quads {
-						drawGradientQuads(p, points, base, g)
-					} else {
-						fillCurveGradient(p, points, base, g)
-					}
+					drawGradientQuads(p, points, base, g)
 				})
 			}, 64, 64)
 			defer tt.Close()
-			tt.SetScale(2)
+			tt.SetScale(scale)
 			tt.Frame()
-			return tt.Image()
-		}
-		a, b := render(false), render(true)
-		for i, v := range a.Pix {
-			if d := int(v) - int(b.Pix[i]); d < -1 || d > 1 {
-				t.Fatalf("base %g, pixel (%d,%d) channel %d differs by %d", base, (i%a.Stride)/4, i/a.Stride, i%4, d)
+			img := tt.Image()
+			top, bottom := math.Min(float64(base), 10), math.Max(float64(base), 50)
+			for y := 0; y < img.Rect.Dy(); y++ {
+				for x := 0; x < img.Rect.Dx(); x++ {
+					coverage := gradientPixelCoverage(points, float64(base), x, y, float64(scale))
+					fraction := math.Min(math.Max(((float64(y)+.5)/float64(scale)-top)/(bottom-top), 0), 1)
+					alpha := (float64(g.From.A)*(1-fraction) + float64(g.To.A)*fraction) / 255 * coverage
+					got := img.RGBAAt(x, y)
+					for channel, ink := range []uint8{30, 100, 220} {
+						want := int(math.Round(255*(1-alpha) + float64(ink)*alpha))
+						actual := []uint8{got.R, got.G, got.B}[channel]
+						if delta := int(actual) - want; delta < -1 || delta > 1 {
+							t.Fatalf("scale %g, base %g, pixel (%d,%d) channel %d = %d, want %d", scale, base, x, y, channel, actual, want)
+						}
+					}
+					if got.A != 255 {
+						t.Fatalf("gradient over white has alpha %d", got.A)
+					}
+				}
 			}
 		}
 	}
+}
+
+func gradientPixelCoverage(points [][2]float32, base float64, x, y int, scale float64) float64 {
+	const samples = 256
+	var coverage float64
+	for sample := range samples {
+		xx := (float64(x) + (float64(sample)+.5)/samples) / scale
+		for i := 1; i < len(points); i++ {
+			a, b := points[i-1], points[i]
+			if xx < float64(a[0]) || xx >= float64(b[0]) {
+				continue
+			}
+			edge := float64(a[1]) + (xx-float64(a[0]))*float64(b[1]-a[1])/float64(b[0]-a[0])
+			lo, hi := math.Min(edge, base), math.Max(edge, base)
+			coverage += math.Max(0, math.Min(float64(y+1)/scale, hi)-math.Max(float64(y)/scale, lo)) * scale / samples
+			break
+		}
+	}
+	return coverage
 }
 
 func BenchmarkRenderHeavyCrosshair(b *testing.B) {
