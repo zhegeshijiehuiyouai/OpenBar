@@ -133,6 +133,7 @@ func TestOpenInterestPane(t *testing.T) {
 	fake := &fakeDerivs{}
 	a, posts := derivApp(t, fake)
 	a.funding, a.fundingOf = market.Funding{Mark: 80_016, Index: 80_000, Rate: 0.0001, Hours: 4, Next: time.Now().Add(time.Hour).UnixMilli()}, "BTCUSDT.P"
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	click(t, tt, "指标")
 	click(t, tt, "搜索指标")

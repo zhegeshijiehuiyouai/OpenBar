@@ -238,6 +238,7 @@ func TestValueTags(t *testing.T) {
 	a := withIndicators("ma", "rsi")
 	ma, rsi := &a.indicators[0], &a.indicators[1]
 	ma.Params[0] = 60
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	n := len(a.bars)
 	maY := chartTop(a) + a.shown.y(a.seriesFor(ma).at(0, n-1), a.axis)
@@ -297,6 +298,7 @@ func TestOffset(t *testing.T) {
 	a := withIndicators("ma")
 	ma := &a.indicators[0]
 	ma.Offset = 3
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	n := len(a.bars)
 	s := a.seriesFor(ma)
@@ -329,6 +331,7 @@ func TestOffset(t *testing.T) {
 // The settings pick the source and the offset.
 func TestIndicatorSourceAndOffsetSettings(t *testing.T) {
 	a := withIndicators("ma")
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	ma := &a.indicators[0]
 	hoverRow(t, tt, "MA 5")
@@ -379,13 +382,13 @@ func TestPaneShots(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 	shot(t, tt, "pane-scaled-dark")
-	hoverRow(t, tt, "MA 5")
+	hoverRow(t, tt, "MA")
 	click(t, tt, "指标设置")
 	shot(t, tt, "ma-settings-dark")
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	hoverRow(t, tt, "MACD 12 26 9")
+	hoverRow(t, tt, "MACD")
 	click(t, tt, "指标设置")
 	shot(t, tt, "macd-settings-dark")
 }
@@ -522,6 +525,7 @@ func TestCrossingFillAndZoomedOutGradientShowNoGaps(t *testing.T) {
 // its bars the volume at each bar's typical price.
 func TestAddTurnover(t *testing.T) {
 	a := testApp()
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	click(t, tt, "指标")
 	if err := tt.Focus(lang.T("搜索指标")); err != nil {

@@ -49,6 +49,7 @@ func hoverRow(t *testing.T, tt *ui.Tester, name string) {
 // typing and Enter adds the first kind found; a pane's kind gets a pane.
 func TestAddIndicatorsFromTheList(t *testing.T) {
 	a := testApp()
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	mainH := a.plotH
 	click(t, tt, "指标")
@@ -211,7 +212,7 @@ func TestLegendButtons(t *testing.T) {
 			if tt.HasText("指标设置") {
 				t.Fatal("buttons show without the pointer on a row")
 			}
-			hoverRow(t, tt, "MACD 12 26 9")
+			hoverRow(t, tt, "MACD")
 			gear, _ := tt.Find("指标设置")
 			tt.MoveTo(testPoint(gear.X+gear.W/2, gear.Y+gear.H/2))
 			tt.Frame()
@@ -227,7 +228,7 @@ func TestLegendButtons(t *testing.T) {
 			if macd.Hidden {
 				t.Fatal("显示指标 left it hidden")
 			}
-			hoverRow(t, tt, "MA 5")
+			hoverRow(t, tt, "MA")
 			id := a.indicators[0].ID
 			a.seriesFor(&a.indicators[0])
 			click(t, tt, "删除指标")
@@ -242,6 +243,7 @@ func TestLegendButtons(t *testing.T) {
 // back, 确认 keeps them.
 func TestIndicatorSettings(t *testing.T) {
 	a := withIndicators("ma")
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	ma := &a.indicators[0]
 	edit := func() {
@@ -292,6 +294,7 @@ func TestIndicatorSettings(t *testing.T) {
 // RSI's 超买 / 超卖 levels are set in the dialog; the legend stays "RSI 14".
 func TestRSILevelSettings(t *testing.T) {
 	a := withIndicators("rsi")
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	rsi := &a.indicators[0]
 	hoverRow(t, tt, "RSI 14")
@@ -564,7 +567,7 @@ func TestIndicatorShots(t *testing.T) {
 
 	a = withIndicators("ma", "macd")
 	tt = newTester(a, true)
-	hoverRow(t, tt, "MACD 12 26 9")
+	hoverRow(t, tt, "MACD")
 	shot(t, tt, "indicators-hover-row")
 	click(t, tt, "指标设置")
 	shot(t, tt, "indicator-settings")
@@ -575,7 +578,7 @@ func TestIndicatorShots(t *testing.T) {
 
 	a = withIndicators("boll", "macd")
 	tt = newTester(a, false)
-	hoverRow(t, tt, "BOLL 20 2")
+	hoverRow(t, tt, "BOLL")
 	click(t, tt, "指标设置")
 	shot(t, tt, "indicator-settings-light")
 }

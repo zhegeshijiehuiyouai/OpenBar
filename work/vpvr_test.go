@@ -159,6 +159,7 @@ func TestVPVRUIEndToEnd(t *testing.T) {
 	a := testApp()
 	a.file = filepath.Join(t.TempDir(), "settings.json")
 	a.set.Chart.Volume = false // isolate VPVR pixels cleanly
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 
 	// Baseline pixels in the right margin of the plot (where defaultView().offset = 6 leaves no candles).

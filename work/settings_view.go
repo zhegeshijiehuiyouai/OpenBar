@@ -478,6 +478,8 @@ func (a *application) statusLinePage(t *ui.Theme, k palette) {
 	a.checkRow(&st.Change, "K线变化值", nil)
 	a.checkRow(&st.VolumeValue, "成交量", nil)
 	section(t, "指标")
+	a.checkRow(&st.IndLegendTitle, "指标标题", nil)
+	a.checkRow(&st.IndLegendInputs, "输入参数", nil)
 	a.checkRow(&st.IndLegendValues, "数值", nil)
 }
 

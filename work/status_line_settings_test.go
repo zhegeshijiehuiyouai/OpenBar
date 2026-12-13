@@ -26,6 +26,9 @@ func TestStatusLineValuesDefaults(t *testing.T) {
 			a := testAppFrom(loadSettings(file))
 			a.addIndicator(kindOfMust(t, "ma"))
 			tt := newTester(a, true)
+			if _, ok := tt.Find("MA"); !ok || tt.HasText("MA 5") {
+				t.Fatal("new and legacy settings should show the title without inputs")
+			}
 			value := a.valueText(kindOfMust(t, "ma"), a.seriesFor(&a.indicators[0]).at(0, len(a.bars)-1))
 			if a.set.Chart.IndLegendValues != tc.want || tt.HasText(value) != tc.want {
 				t.Fatalf("%s: enabled=%v, readout=%v, want %v", tc.name, a.set.Chart.IndLegendValues, tt.HasText(value), tc.want)
@@ -71,9 +74,9 @@ func TestStatusLineValuesAcrossCharts(t *testing.T) {
 				t.Fatalf("enabled=%v: %q appears on %d charts, want both or neither: %v", want, value, n, tt.Texts())
 			}
 		}
-		for _, name := range []string{"MA 5", "RSI 14"} {
+		for _, name := range []string{"MA", "RSI"} {
 			if _, ok := tt.Find(name); !ok {
-				t.Fatalf("missing indicator name and inputs %q", name)
+				t.Fatalf("missing indicator name %q", name)
 			}
 		}
 		if !a.set.Chart.IndValues {
@@ -118,6 +121,69 @@ func TestStatusLineValuesAcrossCharts(t *testing.T) {
 	}
 }
 
+func TestStatusLineIndicatorLabels(t *testing.T) {
+	a := withIndicators("ma", "macd")
+	a.file = filepath.Join(t.TempDir(), "settings.json")
+	tt := newTester(a, true)
+	check := func(ma, macd string) {
+		t.Helper()
+		for _, label := range []string{ma, macd} {
+			if _, ok := tt.Find(label); !ok {
+				t.Fatalf("missing legend row %q: %v", label, tt.Texts())
+			}
+		}
+	}
+	check("MA", "MACD")
+	openSettings(t, tt, "状态行")
+	click(t, tt, "输入参数")
+	check("MA 5", "MACD 12 26 9")
+	click(t, tt, "指标标题")
+	check("5", "12 26 9")
+	click(t, tt, "取消")
+	check("MA", "MACD")
+	hoverRow(t, tt, "MA")
+	click(t, tt, "指标设置")
+	click(t, tt, "状态行中的输入")
+	click(t, tt, "始终显示")
+	check("MA 5", "MACD")
+	click(t, tt, "确认")
+	a = testAppFrom(loadSettings(a.file))
+	tt = newTester(a, true)
+	check("MA 5", "MACD")
+	openSettings(t, tt, "状态行")
+	click(t, tt, "输入参数")
+	click(t, tt, "确认")
+	check("MA 5", "MACD 12 26 9")
+	hoverRow(t, tt, "MA 5")
+	click(t, tt, "指标设置")
+	click(t, tt, "状态行中的输入")
+	click(t, tt, "始终隐藏")
+	check("MA", "MACD 12 26 9")
+	click(t, tt, "恢复默认")
+	check("MA 5", "MACD 12 26 9")
+	click(t, tt, "取消")
+	check("MA 5", "MACD 12 26 9")
+}
+
+func TestStatusLineWithoutIndicatorTitle(t *testing.T) {
+	a := withIndicators("ma")
+	tt := newTester(a, true)
+	row := findBounds(t, tt, "MA")
+	openSettings(t, tt, "状态行")
+	click(t, tt, "指标标题")
+	click(t, tt, "确认")
+	if tt.HasText("MA") || !tt.HasText(a.valueText(kindOfMust(t, "ma"), a.seriesFor(&a.indicators[0]).at(0, len(a.bars)-1))) {
+		t.Fatal("hiding the title should leave just the value")
+	}
+	tt.MoveTo(testPoint(row.X+8, row.Y+row.H/2))
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "指标设置")
+	if !a.indDialog {
+		t.Fatal("settings should remain accessible without a title")
+	}
+}
+
 func TestStatusLineSettingsNavigation(t *testing.T) {
 	for _, tag := range []string{"zh-Hans", "en"} {
 		t.Run(tag, func(t *testing.T) {
@@ -139,7 +205,7 @@ func TestStatusLineSettingsNavigation(t *testing.T) {
 				lastY = r.Y
 			}
 			click(t, tt, lang.T("状态行"))
-			for _, name := range []string{"Logo", "标题", "图表值", "K线变化值", "成交量", "指标", "数值"} {
+			for _, name := range []string{"Logo", "标题", "图表值", "K线变化值", "成交量", "指标", "指标标题", "输入参数", "数值"} {
 				if !tt.HasText(lang.T(name)) {
 					t.Fatalf("missing status line setting %q", name)
 				}

@@ -278,8 +278,22 @@ func (a *application) switches(t *ui.Theme, k palette, ind *indicator, kind *ind
 func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *indKind, i int, drag bool, dragging *ui.Signal[bool]) {
 	owner := a.cell
 	id := ind.ID
+	st := &a.set.Chart
+	var title, inputs string
+	if st.IndLegendTitle {
+		title = kind.short
+	}
+	if ind.LegendInputs == "show" || (ind.LegendInputs != "hide" && st.IndLegendInputs) {
+		inputs = ind.paramText()
+		if title != "" && inputs != "" {
+			inputs = " " + inputs
+		}
+	}
 	row := ui.Row().Key(fmt.Sprintf("ind-%d", id)).Style(mygostyle.Height(22), mygostyle.Padding(0, 4), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
-		Label(strings.TrimSpace(kind.short + " " + ind.paramText()))
+		Label(title + inputs)
+	if title == "" {
+		row.Style(mygostyle.MinWidth(28)).Tooltip(kind.short)
+	}
 	if drag {
 		row.Drag(paneDrag{id}).Style(mygostyle.Cursor(mygostyle.CursorGrab)).Tooltip(lang.T("拖动可上下调整副图顺序"))
 	}
@@ -294,7 +308,9 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		// The buttons go between the name (and strategy pill) and the values, as
 		// TradingView's: neither the name nor the clickable backtest pill moves
 		// away when the pointer hovers the row.
-		fixedText(ui.Span{Text: kind.short, Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.TextColor(name))}, span(" "+ind.paramText(), 12, t.TextMuted, 0)).Style(mygostyle.Margin(0, 4, 0, 0)).IgnoreInput(drag)
+		if title != "" || inputs != "" {
+			fixedText(ui.Span{Text: title, Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.FontWeight(500), mygostyle.TextColor(name))}, span(inputs, 12, t.TextMuted, 0)).Style(mygostyle.Margin(0, 4, 0, 0)).IgnoreInput(drag)
+		}
 		var s *series
 		if !ind.Hidden && kind.broken == "" && kind.key != "vpvr" {
 			s = a.seriesFor(ind)
@@ -350,7 +366,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 				a.on(owner, func() { a.deleteIndicator(id) })
 			})
 		})
-		if !a.set.Chart.IndLegendValues || ind.Hidden || kind.broken != "" || failed {
+		if !st.IndLegendValues || ind.Hidden || kind.broken != "" || failed {
 			return
 		}
 		a.legendReadout(func(i int) []ui.Span {
@@ -1042,6 +1058,7 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 					fresh.fix()
 					*ind = fresh
 					reset.Update(func(rev int) int { return rev + 1 })
+					a.cell.legendRevision.Update(func(v uint64) uint64 { return v + 1 })
 					a.cell.repaintData()
 				})
 				if a.canAlertIndicator(kind) {
@@ -1070,16 +1087,27 @@ func (a *application) indicatorDialog(t *ui.Theme, k palette) {
 	}, func() { a.closeIndicator(false) })
 }
 
+var legendInputModes = []option{{"", "跟随全局"}, {"show", "始终显示"}, {"hide", "始终隐藏"}}
+
 func (a *application) indicatorStyleSection(t *ui.Theme, k palette, kind *indKind, ind *indicator, id string) {
 	sc := kind.script
 	hasPlots := slices.ContainsFunc(kind.plots, func(pl plotDef) bool { return !pl.hidden })
 	hasExtra := sc != nil && (len(sc.Hlines) > 0 || len(sc.Bgs) > 0 || len(sc.Barcolors) > 0 || len(sc.Shapes) > 0 ||
 		slices.ContainsFunc(sc.Fills, func(f pine.Fill) bool { return !f.Hidden }) ||
 		sc.HasBoxes || sc.HasLines || sc.HasLineFills || sc.HasPolylines || sc.HasLabels || sc.HasTables)
-	if !hasPlots && !hasExtra {
+	hasInputs := len(kind.params) > 0 || kind.source || kind.offset
+	if !hasPlots && !hasExtra && !hasInputs {
 		return
 	}
 	section(t, "样式")
+	if hasInputs {
+		row("状态行中的输入", func() {
+			a.dropdown("状态行中的输入", legendInputModes, ind.LegendInputs, func(mode string) {
+				ind.LegendInputs = mode
+				a.cell.legendRevision.Update(func(v uint64) uint64 { return v + 1 })
+			})
+		})
+	}
 	toggleRow := func(key, title string, on bool, set func(bool), controls func()) {
 		ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.MinHeight(40), mygostyle.Gap(12), mygostyle.Align(mygostyle.Center)).Children(func() {
 			curValue := ui.NewSignal(on)

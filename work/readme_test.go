@@ -131,7 +131,7 @@ func TestReadmeShots(t *testing.T) {
 
 	a = readmeApp("boll", "rsi", "kdj")
 	shoot("indicators-dark", a, true, func(tt *ui.Tester) {
-		hoverRow(t, tt, "BOLL 20 2")
+		hoverRow(t, tt, "BOLL")
 		tt.MoveTo(testPoint(chartLeft(a)+700, chartTop(a)+a.plotH+60))
 	})
 

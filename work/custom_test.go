@@ -142,6 +142,7 @@ func TestScriptsFromTheFolder(t *testing.T) {
 	if k, _ := kindOf("pine:双均线"); ind == nil || k.broken == "" || ind.Params[0] != 5 {
 		t.Fatalf("gone: %+v, %+v", ind, k)
 	}
+	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	if _, ok := tt.Find("双均线 5 21"); !ok {
 		t.Fatal("no legend row for the script that is gone")
@@ -921,7 +922,7 @@ plot(showD ? ta.sma(close, len * 2) : na, "D")
 	if _, ok := tt.Find("开关 Layers 1W"); ok {
 		t.Fatal("the switches show before they are pinned")
 	}
-	row := findBounds(t, tt, "Layers 14")
+	row := findBounds(t, tt, "Layers")
 	tt.MoveTo(testPoint(row.X+row.W/2, row.Y+row.H/2))
 	tt.Frame()
 	tt.Frame()

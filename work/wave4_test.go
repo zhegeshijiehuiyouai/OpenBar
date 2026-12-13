@@ -855,9 +855,9 @@ func TestWave4English(t *testing.T) {
 func TestReplayPickingPassesThroughLegend(t *testing.T) {
 	a := wave4App()
 	tt := newTester(a, false)
-	r, ok := tt.Find("MA 5")
+	r, ok := tt.Find("MA")
 	if !ok {
-		t.Fatal("missing MA 5 legend row")
+		t.Fatal("missing MA legend row")
 	}
 	click(t, tt, "回放")
 	if !a.replay.picking {

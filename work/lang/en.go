@@ -718,6 +718,13 @@ var en = map[string]string{
 	"保存并加到图上":      "Save and add to chart",
 	"保存并关闭":        "Save and close",
 
+	"指标标题":    "Indicator titles",
+	"输入参数":    "Inputs",
+	"状态行中的输入": "Inputs in status line",
+	"跟随全局":    "Use chart settings",
+	"始终显示":    "Always show",
+	"始终隐藏":    "Always hide",
+
 	// The settings.
 	"商品代码":   "Symbol",
 	"坐标和线条":  "Scales and lines",

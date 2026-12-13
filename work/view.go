@@ -660,7 +660,8 @@ func (a *application) cellBox(t *ui.Theme, k palette, i int, box ui.Element) {
 					}
 					a.homeShown = h
 				}
-				if cl.legendRevision != nil && (now.Logo != old.Logo || now.Title != old.Title || now.Values != old.Values || now.VolumeValue != old.VolumeValue || now.Change != old.Change || now.IndLegendValues != old.IndLegendValues) {
+				if cl.legendRevision != nil && (now.Logo != old.Logo || now.Title != old.Title || now.Values != old.Values || now.VolumeValue != old.VolumeValue || now.Change != old.Change ||
+					now.IndLegendTitle != old.IndLegendTitle || now.IndLegendInputs != old.IndLegendInputs || now.IndLegendValues != old.IndLegendValues) {
 					cl.legendRevision.Set(cl.legendRevision.Peek() + 1)
 				}
 				cl.repaintData()

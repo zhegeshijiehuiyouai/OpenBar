@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -498,13 +497,8 @@ func TestDragPanesToReorder(t *testing.T) {
 	}
 	row := func(key string) ui.Rect {
 		t.Helper()
-		for _, ind := range a.indicators {
-			if ind.Kind == key {
-				k, _ := kindOf(key)
-				if r, ok := tt.Find(strings.TrimSpace(k.short + " " + ind.paramText())); ok {
-					return r
-				}
-			}
+		if r, ok := tt.Find(kindOfMust(t, key).short); ok {
+			return r
 		}
 		t.Fatalf("no legend row for %s", key)
 		return ui.Rect{}
