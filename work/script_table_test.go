@@ -99,3 +99,38 @@ if barstate.islast
 		t.Fatal("table with na frame_width/border_width was not drawn")
 	}
 }
+
+func TestScriptChartColors(t *testing.T) {
+	a, dir := customApp(t)
+	files, _ := readScripts(dir, nil)
+	write(t, filepath.Join(dir, "Theme.pine"), `//@version=6
+indicator("Theme", overlay = true)
+if barstate.isfirst
+    label.new(bar_index, high, "level", color = chart.bg_color, textcolor = chart.fg_color)
+`)
+	files, _ = readScripts(dir, files)
+	a.takeScripts(files, false)
+	ind := findInd(a, "pine:Theme")
+	if ind == nil {
+		t.Fatal("theme script missing")
+	}
+	tt := newTester(a, true)
+	check := func(bg, fg float64) {
+		t.Helper()
+		tt.Frame()
+		vm := a.series[ind.ID].vm
+		if vm == nil {
+			t.Fatal("chart script did not run")
+		}
+		labels := vm.Labels()
+		if len(labels) != 1 || labels[0].Color != bg || labels[0].TextColor != fg {
+			t.Fatalf("labels %+v, want background %08x and text %08x", labels, uint32(bg), uint32(fg))
+		}
+	}
+	check(0x131722ff, 0xffffffff)
+	tt.SetDark(false)
+	check(0xffffffff, 0x131722ff)
+	a.set.Chart.Background = hexColor{R: 12, G: 34, B: 56, A: 255}
+	a.chartEl.Repaint()
+	check(0x0c2238ff, 0xffffffff)
+}
