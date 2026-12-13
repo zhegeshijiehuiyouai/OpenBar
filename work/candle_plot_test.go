@@ -2,9 +2,7 @@ package main
 
 import (
 	"image/color"
-	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -67,56 +65,6 @@ plotcandle(v, v, close, close, title="Histogram", color=col, bordercolor=col, wi
 			shot(t, tt, "pine-candle-"+map[bool]string{false: "pane", true: "overlay"}[overlay])
 		})
 	}
-}
-
-func TestMACDXDChart(t *testing.T) {
-	a, dir := customApp(t)
-	src, err := os.ReadFile("pine/testdata/macd_xd.pine")
-	if err != nil {
-		t.Fatal(err)
-	}
-	write(t, filepath.Join(dir, "macd.pine"), string(src))
-	files, _ := readScripts(dir, nil)
-	a.takeScripts(files, true)
-	k, _ := kindOf("pine:macd")
-	a.addIndicator(k)
-	ind := findInd(a, "pine:macd")
-	tt := newTester(a, true)
-	tt.MoveTo(testPoint(1319, 819))
-	tt.Frame()
-	tt.Frame()
-	s := a.seriesFor(ind)
-	if s.vm.Err != nil || len(k.script.Warnings) > 0 {
-		t.Fatalf("original script failed: %v %v", s.vm.Err, k.script.Warnings)
-	}
-	for _, l := range s.vm.Labels() {
-		if strings.ContainsAny(l.Text, "{}") {
-			t.Fatalf("unformatted label: %q", l.Text)
-		}
-	}
-	_, panes := a.layout(a.boxH - timeH)
-	pn := panes[0]
-	green, red, white := 0, 0, 0
-	img := tt.Image()
-	x0, y0 := win(a, 0, pn.y+24)
-	x1, y1 := win(a, a.plotW, pn.y+pn.h-2)
-	for y := int(y0); y < int(y1); y++ {
-		for x := int(x0); x < int(x1); x++ {
-			c := img.RGBAAt(x, y)
-			switch c {
-			case color.RGBA{38, 166, 154, 255}:
-				green++
-			case color.RGBA{255, 82, 82, 255}:
-				red++
-			case color.RGBA{255, 255, 255, 255}:
-				white++
-			}
-		}
-	}
-	if green < 20 || red < 20 || white < 20 {
-		t.Fatalf("MACD plot pixels: green %d red %d white %d", green, red, white)
-	}
-	shot(t, tt, "macd-xd-fixed")
 }
 
 func TestPlotCandleTransparentBody(t *testing.T) {

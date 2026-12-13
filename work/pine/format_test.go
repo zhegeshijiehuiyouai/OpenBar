@@ -12,7 +12,7 @@ func TestFormatLabels(t *testing.T) {
 	for _, tt := range []struct {
 		name, format, args, want string
 	}{
-		{"macd", "MACD={0,number,#.#}; count={1,number,integer}", "12.34, 1234.6", "MACD=12.3; count=1,235"},
+		{"sample", "Value={0,number,#.#}; count={1,number,integer}", "12.34, 1234.6", "Value=12.3; count=1,235"},
 		{"integer rounding", "{0,number,integer} {1,number,integer}", "1.34, 1.52", "1 2"},
 		{"default", "{0} {0,number}", "12345.6789", "12,345.679 12,345.679"},
 		{"currency", "{0,number,currency} {1,number,currency}", "1340000, -1234.56", "$1,340,000.00 -$1,234.56"},
@@ -24,10 +24,10 @@ func TestFormatLabels(t *testing.T) {
 		{"negative", "{0,number,#.##} {1,number,#.0}", "-12.345, -0.01", "-12.35 -0.0"},
 		{"quoted currency", "{0,number,'$',###.0000}", "1234.5", "$1,234.5000"},
 		{"quoted numeric tokens", "{0,number,'#'0.0'%'}", "2", "#2.0%"},
-		{"reordered repeated", "{1} {0,number,#.#} {1} {0,number,integer}", "12.34, \"MACD\"", "MACD 12.3 MACD 12"},
+		{"reordered repeated", "{1} {0,number,#.#} {1} {0,number,integer}", "12.34, \"Value\"", "Value 12.3 Value 12"},
 		{"injection", "{0} {1}", "\"{1}\", \"safe\"", "{1} safe"},
 		{"quotes", "'{0}' ''{0}'' '{'x'}'", "7", "{0} '7' {x}"},
-		{"argument quote", "{1}{0}{1}", "\"MACD\", \"'\"", "'MACD'"},
+		{"argument quote", "{1}{0}{1}", "\"Value\", \"'\"", "'Value'"},
 		{"missing argument", "{2} {2,number,#.#} {0}", "7", "{2} {2,number,#.#} 7"},
 		{"whitespace", "{0, number, integer}", "1234.6", "1,235"},
 		{"nan", "{0} {0,number,currency}", "float(na)", "NaN NaN"},
@@ -80,12 +80,12 @@ func TestFormatErrors(t *testing.T) {
 func TestFormatLogs(t *testing.T) {
 	_, m := run(t, `//@version=6
 indicator("format logs")
-log.info("{1}: {0,number,#.#}", 12.34, "MACD")
+log.info("{1}: {0,number,#.#}", 12.34, "Value")
 log.warning("{0,number,integer}", 1234.6)
 log.error("{0} {1}", "{1}", "safe")
 log.info("It's {plain text}")
 `, closes(1))
-	want := []string{"MACD: 12.3", "1,235", "{1} safe", "It's {plain text}"}
+	want := []string{"Value: 12.3", "1,235", "{1} safe", "It's {plain text}"}
 	if len(m.Logs) != len(want) {
 		t.Fatalf("logs = %+v", m.Logs)
 	}

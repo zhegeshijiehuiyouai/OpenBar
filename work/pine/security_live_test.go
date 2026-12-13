@@ -21,8 +21,11 @@ func TestConfirmedSecurityLive(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			bars := externalBenchBars(265, 300000)
+			bars := testBars(265)
 			env := Env{Period: "5", IntervalMs: 300000}
+			for i := range bars {
+				bars[i].T = int64(i) * env.IntervalMs
+			}
 			var m *Machine
 			for n := 258; n <= len(bars); n++ {
 				for _, closed := range []bool{false, true} {
@@ -58,8 +61,11 @@ func TestDevelopingSecurityStillRepaints(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			bars := externalBenchBars(263, 300000)
+			bars := testBars(263)
 			env := Env{Period: "5", IntervalMs: 300000}
+			for i := range bars {
+				bars[i].T = int64(i) * env.IntervalMs
+			}
 			m := s.Run(nil, bars, nil, 0, env)
 			bars[len(bars)-1].C += 100
 			m = s.Run(m, bars, nil, len(bars)-1, env)

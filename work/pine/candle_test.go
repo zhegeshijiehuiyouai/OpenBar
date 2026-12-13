@@ -1,10 +1,6 @@
 package pine
 
-import (
-	"os"
-	"strings"
-	"testing"
-)
+import "testing"
 
 func TestPlotCandleHistogram(t *testing.T) {
 	s, m := run(t, `//@version=6
@@ -32,41 +28,16 @@ plotcandle(v, v, 0, 0, title="Histogram", color=col, bordercolor=col, wickcolor=
 	}
 }
 
-func TestMACDXDOriginalScript(t *testing.T) {
-	src, err := os.ReadFile("testdata/macd_xd.pine")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, m := run(t, string(src), testBars(600))
-	if len(s.Warnings) != 0 {
-		t.Fatalf("original script warnings: %v", s.Warnings)
-	}
-	j := -1
-	for i, p := range s.Plots {
-		if p.Style == StyleCandles {
-			j = i
-		}
-	}
-	if j < 0 {
-		t.Fatal("MACD histogram missing")
-	}
-	colors := map[float64]bool{}
-	for i, v := range m.PlotCandles[j].Open {
-		if !near(v, na) && v != 0 {
-			colors[m.PlotColors[j][i]] = true
-		}
-	}
-	if len(colors) < 3 {
-		t.Fatalf("MACD histogram colors = %v", colors)
-	}
-	labels := m.Labels()
-	if len(labels) == 0 {
-		t.Fatal("MACD sums missing")
-	}
-	for _, l := range labels {
-		if strings.ContainsAny(l.Text, "{}") {
-			t.Fatalf("unformatted MACD sum %q", l.Text)
-		}
+func TestCandleLabel(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("Sample")
+plotcandle(open, high, low, close)
+if barstate.islast
+    label.new(bar_index, high, str.format("Close {0,number,0.00}", close))
+`, closes(2, 3.5))
+	checkPlot(t, m, 0, 2, 3.5)
+	if labels := m.Labels(); len(labels) != 1 || labels[0].Text != "Close 3.50" {
+		t.Fatalf("candle labels = %+v", labels)
 	}
 }
 

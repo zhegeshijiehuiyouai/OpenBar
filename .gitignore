@@ -5,3 +5,4 @@ outputs/
 work/candle
 /appdata/
 /work/appdata/
+/work/pine/testdata/*.pine
