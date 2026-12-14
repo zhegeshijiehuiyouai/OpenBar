@@ -198,6 +198,27 @@ func TestIndicatorListDeletes(t *testing.T) {
 	}
 }
 
+func TestIndicatorHoverEndsAfterLastButton(t *testing.T) {
+	a := withIndicators("ma", "macd")
+	a.set.Chart.IndLegendValues = false
+	tt := newTester(a, true)
+	for _, name := range []string{"MA", "MACD"} {
+		hoverRow(t, tt, name)
+		row := findBounds(t, tt, name)
+		del := findBounds(t, tt, "删除指标")
+		shot(t, tt, "legend-"+name)
+		if gap := row.X + row.W - (del.X + del.W); gap < 0 || gap >= del.W {
+			t.Errorf("%s legend extends %g past the delete button", name, gap)
+		}
+		tt.MoveTo(testPoint(del.X+2*del.W, del.Y+del.H/2))
+		tt.Frame()
+		tt.Frame()
+		if tt.HasText("指标设置") {
+			t.Errorf("%s controls still visible over empty chart space", name)
+		}
+	}
+}
+
 // A row's buttons hide, set up and delete its indicator, and stay where they
 // are while the values beside them change as the pointer goes to them.
 func TestLegendButtons(t *testing.T) {

@@ -257,7 +257,7 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 			inputs = " " + inputs
 		}
 	}
-	row := ui.Row().Key(fmt.Sprintf("ind-%d", id)).Style(mygostyle.Height(22), mygostyle.Padding(0, 4), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
+	row := ui.Row().Key(fmt.Sprintf("ind-%d", id)).Style(mygostyle.AlignSelf(mygostyle.Start), mygostyle.Height(22), mygostyle.Padding(0, 4), mygostyle.Gap(2), mygostyle.Align(mygostyle.Center), mygostyle.Radius(4)).
 		Label(title + inputs)
 	if title == "" {
 		row.Style(mygostyle.MinWidth(28)).Tooltip(kind.short)
