@@ -153,6 +153,7 @@ type application struct {
 	paper                            paperForm           // the live paper trading bar's order being made
 	trading                          tradingState
 	realTrade                        realTradingState
+	autoAccounts                     map[string]*autoAccountState // strategy accounts, keyed by profile ID
 
 	searchIdx         int
 	searchReveal      bool
@@ -251,7 +252,7 @@ type application struct {
 	// skip flags; they are written back only when 确认 keeps the settings.
 	confirmAll, confirmBuy, confirmSell, confirmClose, confirmStop, confirmCancel bool
 	signalHookBefore                                                              bool
-	signalWebhookBefore                                                           string
+	signalWebhookBefore, signalMessageBefore                                      string
 	langBefore                                                                    string
 	lang                                                                          language
 	page                                                                          int
@@ -307,8 +308,25 @@ type application struct {
 
 	// Strategy → live auto trading: see strategy_live.go. The arm flag is
 	// per session only; seen holds the signal ids already mirrored.
-	autoTrade     autoTradeRuntime
-	tradeNotifyOn bool
+	autoTrade         autoTradeRuntime
+	autoRuns          []autoTradeRuntime // additional armed strategies (the primary is autoTrade)
+	autoOrders        []autoOrderLog     // persisted strategy-mirrored orders, newest first
+	autoOrdersLoaded  bool
+	autoOrdersErr     string
+	autoOrdersReadErr bool
+	autoArchiveDate   string         // selected dated archive, empty = active journal
+	autoArchiveOrders []autoOrderLog // rows loaded from the selected archive
+	autoArchiveErr    string         // archive failures warn only; they never block entries
+	autoHooks         []autoHookLog  // persisted webhook pushes, newest first
+	autoHooksLoaded   bool
+	autoHooksErr      string
+	autoHooksReadErr  bool
+	autoHookSeen      map[string]bool // signals already posted, deduped across frame and poll
+	autoTab           int             // active tab of the strategy auto-trade dialog
+	autoAddAccountID  string          // selected API account in the manager's add-strategy pane
+	autoAddInterval   string          // interval filter in that pane, "" = all
+	autoScrollTop     bool            // scroll the auto-trade dialog body back to the top on the next build (e.g. after adding a strategy)
+	tradeNotifyOn     bool
 
 	// What leaves the window, main.go's: a desktop notification, text and
 	// a PNG put on the clipboard, and files saved where the user picks, name
@@ -348,7 +366,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 		indAlertPrev:   map[int64]float64{},
 		indAlertSeen:   map[int64]bool{},
 		indAlertSeries: map[int64]*series{},
-		webhookHTTP:    &http.Client{Timeout: 10 * time.Second},
+		webhookHTTP:    &http.Client{Timeout: 15 * time.Second},
 		notifyDesktop:  func(string, string) {},
 		copyText:       func(string) {},
 		copyImage:      func([]byte) error { return errors.New("no clipboard") },
@@ -401,6 +419,7 @@ func newApplication(set settings, file string, bin market.Binance, post func(fun
 	a.symTab = -1
 	a.active, a.maxed = min(max(set.Active, 0), len(a.cells)-1), -1
 	a.cell = a.activeCell()
+	a.restoreAutoRuns()
 	a.post = func(fn func()) { post(func() { fn(); a.publishUI() }) }
 	return a
 }
@@ -425,11 +444,16 @@ func (a *application) start() {
 			a.lookup(ctx, refresh)
 		})
 	}
-	a.opening = true // the charts ask for their bars: nothing new to keep yet
-	for _, t := range a.tabs {
-		a.openTab(t)
+	// Load the tab on screen first. The other tabs' charts wait until it has
+	// its first bars: opening sixteen charts at once crowds the connection and
+	// holds back the four the user is actually looking at. A tab still loads
+	// the moment it is shown, through keepTabFed.
+	a.opening = true
+	if a.set.Tab >= 0 && a.set.Tab < len(a.tabs) {
+		a.openTab(a.tabs[a.set.Tab])
 	}
 	a.opening = false
+	a.openHiddenTabs()
 	a.watchQuotes()
 	a.loadAll()
 	a.loadPerps()
@@ -456,6 +480,43 @@ func (a *application) openTab(t *tab) {
 			continue
 		}
 		a.on(c, func() { a.open(c.symbol, c.interval) })
+	}
+}
+
+// hiddenTabDelay staggers the startup feeds of the tabs behind the one on
+// screen, letting the visible charts ask for their bars first.
+var hiddenTabDelay = 150 * time.Millisecond
+
+// openHiddenTabs feeds the tabs that were not on screen at startup, a little
+// apart, so their requests do not crowd out the tab the user sees first. Each
+// chart is checked when its turn comes: a tab the user has since switched to
+// is already fed by keepTabFed, and a chart whose market changed is left to
+// whatever the user did with it.
+func (a *application) openHiddenTabs() {
+	shown := a.set.Tab
+	var pending []*cell
+	for i, t := range a.tabs {
+		if i == shown {
+			continue
+		}
+		for _, c := range t.cells[:min(len(t.cells), layoutCells(t.Layout))] {
+			if c.symbol != "" && c.share == nil {
+				pending = append(pending, c)
+			}
+		}
+	}
+	for i, c := range pending {
+		a.spawn(func() {
+			// Stagger by a fraction of a second per chart, after the shown
+			// tab's first request has had time to go out.
+			time.Sleep(time.Duration(i+1) * hiddenTabDelay)
+			a.post(func() {
+				if c.share != nil || c.symbol == "" {
+					return // the user got here first
+				}
+				a.on(c, func() { a.open(c.symbol, c.interval) })
+			})
+		})
 	}
 }
 
@@ -560,6 +621,9 @@ func (a *application) current() settings {
 	}
 	a.set.Active = a.active
 	a.captureTab()
+	a.captureAutoRuns()
+	a.rememberRealStops()
+	a.rememberRealSize()
 	s := a.set
 	if a.editing {
 		s.Chart = a.before
@@ -593,7 +657,9 @@ func (a *application) open(sym, iv string) {
 	if beforeCompares > 0 && len(a.compares) == 0 {
 		a.restoreCompareScale()
 	}
-	a.save()
+	if !a.opening { // starting up: the settings on disk are already this
+		a.save()
+	}
 	a.loadCompares()
 	if a.cell == a.activeCell() {
 		a.syncOrderBook()
@@ -674,6 +740,14 @@ func (a *application) followFunding(ctx context.Context, f *sharedFeed, perp mar
 	}
 }
 
+// Startup asks the venue for a short first page so the chart appears in about
+// a second even when the connection is slow, then fetches the older bars in
+// the background. A full page up front can take ten seconds on a slow route.
+const (
+	firstPageBars = 300
+	fullPageBars  = 1000
+)
+
 // feed loads the newest page, then follows the live bar, reconnecting with a
 // growing pause and filling in what it missed meanwhile, for the cells f
 // feeds. A first page that does not come ends it, and the next cell to
@@ -683,13 +757,13 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		go a.lookup(ctx, []string{sym})
 	}
 	previewed := false
-	bars, err := initialKlines(ctx, feed, sym, iv, 1000, func(cached []market.Bar) {
+	bars, err := initialKlines(ctx, feed, sym, iv, firstPageBars, func(cached []market.Bar) {
 		previewed = true
 		a.postStream(sym, nil, func() {
 			f.preview = true
 			page := &feedPage{bars: cached}
 			a.each(f, func() {
-				a.feedPage, a.bars, a.loading, a.atStart = page, page.bars, false, len(cached) < 1000
+				a.feedPage, a.bars, a.loading, a.atStart = page, page.bars, false, len(cached) < firstPageBars
 				a.historyChanged()
 			})
 		})
@@ -717,7 +791,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 				a.err = shorten(errText(initialErr), 160)
 				return
 			}
-			a.feedPage, a.bars, a.atStart = page, page.bars, len(initialBars) < 1000
+			a.feedPage, a.bars, a.atStart = page, page.bars, len(initialBars) < firstPageBars
 			a.historyChanged()
 			if a.cell == a.activeCell() {
 				a.strategySignalHook()
@@ -736,7 +810,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 			return
 		case <-time.After(time.Second):
 		}
-		bars, err = initialKlines(ctx, feed, sym, iv, 1000, nil)
+		bars, err = initialKlines(ctx, feed, sym, iv, firstPageBars, nil)
 		if ctx.Err() != nil {
 			return
 		}
@@ -787,7 +861,7 @@ func (a *application) feed(ctx context.Context, f *sharedFeed, feed market.Feed,
 		case <-time.After(pause):
 		}
 		pause = min(pause*2, 30*time.Second)
-		got, err := initialKlines(ctx, feed, sym, iv, 1000, nil)
+		got, err := initialKlines(ctx, feed, sym, iv, fullPageBars, nil)
 		if err == nil && len(got) > 0 {
 			a.postStream(sym, nil, func() {
 				a.receiveBars(f, got, true)
@@ -810,11 +884,23 @@ func (a *application) refreshPreview(f *sharedFeed, bars []market.Bar, sym, iv s
 			live, _ := a.displayBarsOf(a.live())
 			closed, _, _ := a.closedBarTimesOf(live)
 			at.SignalT = max(at.SignalT, closed)
-			if at.On {
-				at.LastBarT, at.Queue, at.resync = max(at.LastBarT, closed), nil, false
-			}
 		}
 	})
+	for _, run := range a.allAutoRuns() {
+		if !run.On {
+			continue
+		}
+		cl := a.autoRunCell(run)
+		if cl == nil || cl.share != f {
+			continue
+		}
+		a.expireAutoQueue(run, lang.T("策略数据已重新同步，等待中的信号未下单"))
+		closed, _, ok := a.runBarTimes(run)
+		run.resync = !ok
+		if ok {
+			run.LastBarT = max(run.LastBarT, closed)
+		}
+	}
 	a.seedIndicatorAlerts(sym, iv, bars)
 }
 
@@ -832,6 +918,10 @@ func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool)
 			}
 		}
 	}
+	pageSize := fullPageBars
+	if f.preview {
+		pageSize = firstPageBars
+	}
 	f.revision++
 	for _, c := range f.cells {
 		a.on(c, func() {
@@ -847,7 +937,7 @@ func (a *application) receiveBars(f *sharedFeed, got []market.Bar, refetch bool)
 				switch {
 				case p.reset:
 					c.replay, c.glide = replayState{}, glide{}
-					c.bars, c.atStart, c.view.offset = p.bars, len(got) < 1000, a.home()
+					c.bars, c.atStart, c.view.offset = p.bars, len(got) < pageSize, a.home()
 				case c.replay.active:
 					c.replay.full = p.bars
 				default:
@@ -930,7 +1020,7 @@ func (a *application) loadOlder() {
 	a.older = true
 	c, ctx, gen, sym, iv, end, feed := a.cell, a.ctx, a.gen, a.symbol, a.interval, a.bars[0].T-1, a.barFeed(a.symbol)
 	a.spawn(func() {
-		got, err := feed.Klines(ctx, sym, iv, end, 1000)
+		got, err := feed.Klines(ctx, sym, iv, end, fullPageBars)
 		a.postStream(sym, c, func() {
 			if gen != c.gen {
 				return
@@ -961,7 +1051,7 @@ func (a *application) olderCame(got []market.Bar, err error) {
 		a.olderFailed = time.Now()
 		return
 	}
-	a.atStart = len(got) < 1000
+	a.atStart = len(got) < fullPageBars
 	if len(a.bars) > 0 {
 		got = got[:sort.Search(len(got), func(i int) bool { return got[i].T >= a.bars[0].T })]
 	}
@@ -1668,9 +1758,18 @@ func fetchOtherTickers(ctx context.Context, h *http.Client) ([]market.Ticker, er
 	}
 	wg.Wait()
 	var out []market.Ticker
+	seen := make(map[string]bool)
 	for i := range feeds {
 		if errs[i] == nil {
-			out = append(out, got[i]...)
+			for _, t := range got[i] {
+				// Hyperliquid's feed serves both names of its perpetual;
+				// keep one copy of a symbol in the search list.
+				if seen[t.Symbol] {
+					continue
+				}
+				seen[t.Symbol] = true
+				out = append(out, t)
+			}
 		}
 	}
 	if len(out) == 0 {
@@ -2067,10 +2166,11 @@ func (a *application) intervalMs() int64 {
 	return iv.ms
 }
 
-// errText is what a feed's error says, for people: Eastmoney's resting in
-// the language shown, the rest as the source put it.
+// errText is what a feed's error says, for people: Eastmoney's resting and
+// an exchange's throttle in the language shown, the rest as the source put
+// it.
 func errText(err error) string {
-	for _, known := range []error{market.ErrEastmoneyResting, market.ErrTqLogin, market.ErrTqRefused} {
+	for _, known := range []error{market.ErrEastmoneyResting, market.ErrThrottled, market.ErrTqLogin, market.ErrTqRefused} {
 		if errors.Is(err, known) {
 			return lang.T(known.Error())
 		}

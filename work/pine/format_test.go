@@ -21,7 +21,9 @@ func TestFormatLabels(t *testing.T) {
 		{"grouping", "{0,number,#,##0.00} {1,number,0000,000.##}", "1234567.89, 12.5", "1,234,567.89 0,000,012.5"},
 		{"round carry", "{0,number,#,##0.0} {1,number,#.##}", "999.96, 1.999", "1,000.0 2"},
 		{"zero", "{0,number,#.#} {0,number,0.00}", "0", "0 0.00"},
-		{"negative", "{0,number,#.##} {1,number,#.0}", "-12.345, -0.01", "-12.35 -0.0"},
+		{"negative", "{0,number,#.##} {1,number,#.0}", "-12.345, -0.01", "-12.35 0.0"},
+		{"unknown placeholder", "{x}", "1", "{x}"},
+		{"per mille", "{0,number,0.0‰}", "0.123", "123.0‰"},
 		{"quoted currency", "{0,number,'$',###.0000}", "1234.5", "$1,234.5000"},
 		{"quoted numeric tokens", "{0,number,'#'0.0'%'}", "2", "#2.0%"},
 		{"reordered repeated", "{1} {0,number,#.#} {1} {0,number,integer}", "12.34, \"Value\"", "Value 12.3 Value 12"},
@@ -50,7 +52,7 @@ func TestFormatErrors(t *testing.T) {
 	for _, tt := range []struct{ format, args string }{
 		{"{0", "1"},
 		{"0}", "1"},
-		{"{x}", "1"},
+
 		{"{-1}", "1"},
 		{"{0,date,yyyy}", "1"},
 		{"{0,number,0.0E0}", "1"},

@@ -314,7 +314,12 @@ func (f *cachedBarFeed) InitialKlines(ctx context.Context, symbol, interval stri
 		snapshot, ok := f.read(key)
 		var bars []market.Bar
 		if ok {
-			bars = cachedLatest(snapshot, limit)
+			if limit == firstPageBars {
+				bars = cachedLatest(snapshot, fullPageBars)
+			}
+			if bars == nil {
+				bars = cachedLatest(snapshot, limit)
+			}
 		}
 		lock.Unlock()
 		if len(bars) > 0 && ctx.Err() == nil {

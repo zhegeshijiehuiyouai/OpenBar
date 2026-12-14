@@ -1,8 +1,6 @@
 package pine
 
 import (
-	"fmt"
-	"math"
 	"strconv"
 	"strings"
 )
@@ -18,7 +16,7 @@ type LogEntry struct {
 const maxLogs = 500
 
 func formatText(m *Machine, format string, args []cx) string {
-	return formatMessage(m, format, args, "#,###.###")
+	return formatMessage(m, format, args, messageStyles[""])
 }
 
 func formatMessage(m *Machine, format string, args []cx, defaultNumber string) string {
@@ -74,6 +72,11 @@ func formatMessage(m *Machine, format string, args []cx, defaultNumber string) s
 			parts := strings.SplitN(format[i+1:end], ",", 3)
 			index := strings.TrimSpace(parts[0])
 			if index == "" || strings.IndexFunc(index, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+				if index != "" && index[0] != '-' {
+					out.WriteString(format[i : end+1])
+					i = end + 1
+					continue
+				}
 				fail("invalid argument index")
 			}
 			j, err := strconv.Atoi(index)
@@ -85,7 +88,7 @@ func formatMessage(m *Machine, format string, args []cx, defaultNumber string) s
 			}
 			pattern := defaultNumber
 			if len(parts) > 1 {
-				pattern = "#,###.###"
+				pattern = messageStyles[""]
 			}
 			if len(parts) == 3 {
 				pattern = strings.TrimSpace(parts[2])
@@ -98,7 +101,13 @@ func formatMessage(m *Machine, format string, args []cx, defaultNumber string) s
 					i = end + 1
 					continue
 				}
-				text, err := formatNumber(values[j].number, pattern)
+				if pattern == "" {
+					fail("empty number pattern")
+				}
+				if named, ok := messageStyles[pattern]; ok {
+					pattern = named
+				}
+				text, err := decimalText(values[j].number, pattern)
 				if err != nil {
 					fail(err.Error())
 				}
@@ -115,110 +124,6 @@ func formatMessage(m *Machine, format string, args []cx, defaultNumber string) s
 		}
 	}
 	return out.String()
-}
-
-// formatNumber supports decimal patterns, quoted affixes, and one percent token.
-// Other DecimalFormat syntax is rejected rather than rendered approximately.
-func formatNumber(v float64, pattern string) (string, error) {
-	switch pattern {
-	case "integer":
-		pattern = "#,###"
-	case "currency":
-		pattern = "'$'#,###.00"
-	case "percent":
-		pattern = "#,###%"
-	}
-	invalid := func() (string, error) {
-		return "", fmt.Errorf("unsupported number pattern %q", pattern)
-	}
-	var prefix, digits, suffix strings.Builder
-	quoted, started, ended, percent := false, false, false, false
-	for i := 0; i < len(pattern); i++ {
-		ch := pattern[i]
-		literal := quoted
-		if ch == '\'' {
-			if i+1 < len(pattern) && pattern[i+1] == '\'' {
-				i++
-				literal = true
-			} else {
-				quoted = !quoted
-				continue
-			}
-		}
-		if !literal && strings.ContainsRune("#0.,", rune(ch)) {
-			if ended {
-				return invalid()
-			}
-			started = true
-			digits.WriteByte(ch)
-			continue
-		}
-		if !literal {
-			if ch != '%' || percent {
-				return invalid()
-			}
-			percent = true
-		}
-		if started {
-			ended = true
-			suffix.WriteByte(ch)
-		} else {
-			prefix.WriteByte(ch)
-		}
-	}
-	if quoted || !started {
-		return invalid()
-	}
-	whole, fraction, decimal := strings.Cut(digits.String(), ".")
-	if strings.ContainsAny(fraction, ".,") || strings.HasSuffix(whole, ",") || strings.Contains(whole, ",,") {
-		return invalid()
-	}
-	group := strings.Contains(whole, ",")
-	whole = strings.ReplaceAll(whole, ",", "")
-	if whole == "" && fraction == "" {
-		return invalid()
-	}
-	minWhole, minFraction := strings.Count(whole, "0"), strings.Count(fraction, "0")
-	if strings.Contains(strings.TrimLeft(whole, "#"), "#") || strings.Contains(strings.TrimLeft(fraction, "0"), "0") || len(fraction) > 100 || minWhole > 100 {
-		return invalid()
-	}
-	if math.IsNaN(v) {
-		return "NaN", nil
-	}
-	if percent {
-		v *= 100
-	}
-	if math.IsInf(v, 0) {
-		return "", fmt.Errorf("number format requires a finite value")
-	}
-	negative := math.Signbit(v)
-	text := strconv.FormatFloat(math.Abs(v), 'f', len(fraction), 64)
-	integer, frac, _ := strings.Cut(text, ".")
-	if len(integer) < minWhole {
-		integer = strings.Repeat("0", minWhole-len(integer)) + integer
-	}
-	if group {
-		var grouped strings.Builder
-		for i := range len(integer) {
-			if i > 0 && (len(integer)-i)%3 == 0 {
-				grouped.WriteByte(',')
-			}
-			grouped.WriteByte(integer[i])
-		}
-		integer = grouped.String()
-	}
-	for len(frac) > minFraction && frac[len(frac)-1] == '0' {
-		frac = frac[:len(frac)-1]
-	}
-	text = prefix.String() + integer
-	if frac != "" || decimal && fraction == "" {
-		text += "." + frac
-	}
-	text += suffix.String()
-	if negative {
-		text = "-" + text
-	}
-	return text, nil
 }
 
 func init() {

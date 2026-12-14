@@ -242,3 +242,43 @@ func TestStartupPreviewRenkoBaselineIncludesEveryBrick(t *testing.T) {
 		t.Fatalf("Renko baseline: closed=%d raw=%d signal=%d trading=%d", closed, last.T, at.SignalT, at.LastBarT)
 	}
 }
+
+func TestStartupShortPageAfterCacheMiss(t *testing.T) {
+	a := testApp()
+	a.icons.dir = t.TempDir()
+	a.interval = "1m"
+	rt := &klineCacheTransport{bars: fakeBars(2*fullPageBars, 60_000)}
+	a.bin.HTTP = &http.Client{Transport: rt}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a.postModel = func(fn func()) { fn(); cancel() }
+	feed := policyFeed{Feed: fakeFeed{bars: rt.bars}, request: a.barFeed(a.symbol).Klines}
+	a.feed(ctx, a.share, feed, a.symbol, a.interval, false)
+	if calls := rt.calls(); len(calls) != 1 || calls[0] != firstPageBars || len(a.bars) != firstPageBars || a.atStart {
+		t.Fatalf("startup requests %v, got %d bars, atStart=%v", calls, len(a.bars), a.atStart)
+	}
+}
+
+func TestStartupPreviewOnlyPausesBoundRuns(t *testing.T) {
+	a, _ := armedAuto(t)
+	last := closeLastBar(a)
+	eth := newCell(a.cell.saved(), a.set.Chart)
+	eth.symbol, eth.interval = "ETHUSDT.P", a.interval
+	eth.loading, eth.bars, eth.stream = false, fakeBars(600, 3_600_000), live
+	eth.share = &sharedFeed{cells: []*cell{eth}, preview: true}
+	eth.feedPage = &feedPage{bars: eth.bars}
+	a.cells = append(a.cells, eth)
+	a.autoRuns = append(a.autoRuns, autoTradeRuntime{On: true, Symbol: eth.symbol, Interval: eth.interval, resync: true})
+	run := &a.autoRuns[0]
+	if _, _, ok := a.runBarTimes(run); ok {
+		t.Fatal("background preview exposed a live bar")
+	}
+	if got, _, ok := a.runBarTimes(&a.autoTrade); !ok || got != last.T {
+		t.Fatal("unrelated live chart paused")
+	}
+	a.autoTrade.LastBarT = last.T
+	a.refreshPreview(eth.share, eth.bars[len(eth.bars)-firstPageBars:], eth.symbol, eth.interval)
+	if run.resync || run.LastBarT != eth.bars[len(eth.bars)-1].T || a.autoTrade.LastBarT != last.T {
+		t.Fatalf("unexpected cursors on refresh: primary=%d background=%d resync=%v", a.autoTrade.LastBarT, run.LastBarT, run.resync)
+	}
+}

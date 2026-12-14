@@ -125,7 +125,8 @@ func (a *application) render() {
 	styleSignal := modelValue(a, func() style { return a.set.Chart })
 	a.foldSignal = ui.NewSignal(a.bar.fold)
 	a.legendLayout = ui.NewSignal(0)
-	ui.Watch(func() float32 { return c.Size().Get().Width }, func(w, _ float32) { a.winW = w })
+	watchCol := modelValue(a, a.watchWidth) // the watchlist's column, as wide as the window lets it be
+	ui.Watch(func() float32 { return c.Size().Get().Width }, func(w, _ float32) { a.winW = w; watchCol.Set(a.watchWidth()) })
 	ui.Watch(func() float32 { return float32(styleSignal.Get().Zoom) }, func(_, _ float32) { c.SetZoom(float32(a.uiZoom())) })
 	makePalette := func(dark bool) palette {
 		st := styleSignal.Get()
@@ -214,11 +215,8 @@ func (a *application) render() {
 			ui.Show(func() bool { return panelState.Get().book }, func() { region(a.orderBookPanel) })
 			ui.Show(func() bool { return panelState.Get().gex }, func() { region(a.gexPanel) })
 			ui.Show(func() bool { return panelState.Get().watch == "" }, func() {
-				ui.DynamicOn(func() bool { return panelState.Get().fold }, func(fold bool) {
-					region(a.watchlist)
-					if !fold {
-						region(a.watchEdgeButton)
-					}
+				ui.DynamicOn(func() bool { return panelState.Get().fold }, func(bool) {
+					region(func(t *ui.Theme, k palette) { a.watchlist(t, k, watchCol) })
 				})
 			})
 		})
@@ -1428,13 +1426,12 @@ func (a *application) glideStep(now time.Time, still bool) bool {
 }
 
 // watchlist is the column on the right: the watched markets, headed by the
-// list's bar, whose 🔍 opens the symbol search.
-func (a *application) watchlist(t *ui.Theme, k palette) {
+// list's bar, whose 🔍 opens the symbol search; w is how wide it is.
+func (a *application) watchlist(t *ui.Theme, k palette, w *ui.Signal[float32]) {
 	if a.set.Chart.WatchFolded {
 		a.watchFoldStrip(t, k)
 		return
 	}
-	w := ui.NewSignal(a.watchWidth())
 	panel(ui.Column().Key("watch-column"), k).Style(mygostyle.Width(w), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true)).Children(func() {
 		ui.Box().Style(mygostyle.Height(6), mygostyle.NoShrink(true))
 		a.watchBar(t, k)
@@ -1445,20 +1442,18 @@ func (a *application) watchlist(t *ui.Theme, k palette) {
 }
 
 // watchFoldStrip is the column folded away: a strip on its edge to open it
-// again, the charts taking the room.
+// again, the charts taking the room. Its button is at the top, where the
+// column's bar had the one that folded it.
 func (a *application) watchFoldStrip(t *ui.Theme, k palette) {
-	panel(ui.Column().Key("watch-folded"), k).Style(mygostyle.Width(watchFoldW), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center)).Children(func() { a.watchFoldButton(t, k, true, false) })
+	panel(ui.Column().Key("watch-folded"), k).Style(mygostyle.Width(watchFoldW), mygostyle.Height(mygostyle.Fill), mygostyle.NoShrink(true), mygostyle.Align(mygostyle.Center), mygostyle.Padding(4, 0, 0, 0)).Children(func() { a.watchFoldButton(t, k, true, false) })
 }
 
-// watchFoldButton folds the watchlist away, or opens it: a chevron in the
-// middle of its edge, pointing at the edge it folds into, or back at the
-// charts, and down for the band, or up.
+// watchFoldButton opens the folded column, its chevron pointing back at the
+// charts; on the band's edge it folds the band down, or opens it up. The
+// column folds from the button in its bar.
 func (a *application) watchFoldButton(t *ui.Theme, k palette, folded, band bool) {
-	label, angle := "折叠自选列表", float32(0) // the chevron points right, the way the column folds
-	if folded {
-		label, angle = "打开自选列表", 180
-	}
-	if band { // the band folds down, and opens up
+	label, angle := "打开自选列表", float32(180)
+	if band {
 		label, angle = "折叠自选列表", 90
 		if folded {
 			label, angle = "打开自选列表", -90
@@ -1473,11 +1468,13 @@ func (a *application) watchFoldButton(t *ui.Theme, k palette, folded, band bool)
 	b.Children(func() {
 		ui.Icon(chevronIcon).Style(mygostyle.Width(10), mygostyle.Height(10), mygostyle.TextColor(t.TextMuted), mygostyle.Rotate(angle))
 	})
-	b.OnClick(func() {
-		a.set.Chart.WatchFolded = !folded
-		a.save()
-		a.publishUI()
-	})
+	b.OnClick(func() { a.foldWatch(!folded) })
+}
+
+func (a *application) foldWatch(folded bool) {
+	a.set.Chart.WatchFolded = folded
+	a.save()
+	a.publishUI()
 }
 
 // watchWidth is the watchlist's column as wide as the settings have it, but
@@ -1501,7 +1498,7 @@ func (a *application) watchMaxWidth() float32 {
 }
 
 // watchSplitter is the column's left edge, dragged to make it wider or
-// narrower, as TradingView's. The fold button sits in the middle of it.
+// narrower, as TradingView's.
 func (a *application) watchSplitter(k palette, w *ui.Signal[float32]) {
 	grip := ui.Box().Key("watch-splitter").Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Left(0), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Width(5), mygostyle.Cursor(mygostyle.CursorResizeColumn)).
 		Label(lang.T("拖动调整自选列表的宽度"))
@@ -1516,14 +1513,6 @@ func (a *application) watchSplitter(k palette, w *ui.Signal[float32]) {
 		a.set.Chart.WatchW = float64(next)
 		w.Set(next)
 	}, a.save, nil)
-}
-
-// watchEdgeButton is the fold button in the middle of the column's edge, over
-// the splitter that drags it: built after the column so that it takes the
-// clicks.
-func (a *application) watchEdgeButton(t *ui.Theme, k palette) {
-	ui.Column().Style(mygostyle.Position(mygostyle.Absolute), mygostyle.Right(a.watchWidth()-watchFoldW/2), mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Width(watchFoldW), mygostyle.Justify(mygostyle.Center)).PassThrough(true).
-		Children(func() { a.watchFoldButton(t, k, false, false) })
 }
 
 // watchBandView is the watchlist in a band under the charts, as wide as
