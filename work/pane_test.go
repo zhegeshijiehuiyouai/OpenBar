@@ -569,25 +569,28 @@ if barstate.islast
 	defer tt.Close()
 	ind := &a.indicators[0]
 	pv := a.paneView(ind.ID)
-	for _, height := range []float32{250, 60} {
+	for _, tc := range []struct{ height, spacing, scale float32 }{{250, 8, 1}, {60, 5, 1}, {120, 12, 2}} {
+		height := tc.height
+		a.view.spacing = tc.spacing
 		ind.Height = float64(height / (a.boxH - timeH))
 		a.cell.repaintData()
-		tt.Frame()
+		tt.SetScale(tc.scale)
 		img := tt.Image()
 		_, panes := a.layout(a.boxH - timeH)
-		top := int(chartTop(a) + panes[0].y)
+		top := int((chartTop(a) + panes[0].y) * tc.scale)
+		bottom := top + int(height*tc.scale)
 		for barsBack, value := range map[int]float64{12: -175, 24: 120, 36: 0} {
-			x := int(barX(a, len(a.bars)-1-barsBack))
-			y := top + int(pv.shown.y(value, pv.ax))
-			first, last := top+int(height), top-1
-			for row := top; row < top+int(height); row++ {
+			x := int(barX(a, len(a.bars)-1-barsBack) * tc.scale)
+			y := top + int(pv.shown.y(value, pv.ax)*tc.scale)
+			first, last := bottom, top-1
+			for row := top; row < bottom; row++ {
 				for col := x - 18; col <= x+18; col++ {
 					if c := img.RGBAAt(col, row); c.R > 150 && c.B > 150 && c.G < 100 {
 						first, last = min(first, row), max(last, row)
 					}
 				}
 			}
-			if last-first < 5 || first <= top || last > y || last < y-6 {
+			if last-first < int(5*tc.scale) || first <= top || last > y || last < y-int(6*tc.scale) {
 				t.Errorf("height %g, value %g: text rows %d..%d, want full text above anchor %d", height, value, first-top, last-top, y-top)
 			}
 		}
