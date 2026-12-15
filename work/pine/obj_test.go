@@ -41,6 +41,25 @@ func TestLabels(t *testing.T) {
 	}
 }
 
+func TestPaneLabelPriceAnchors(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("Area", overlay=false)
+h = close - 200
+plotcandle(h, h, 0, 0)
+label.new(bar_index, h * (h > 0 ? 1.2 : 1.75), str.tostring(h), style=label.style_none, yloc=yloc.price)
+`, closes(100, 300))
+	labels := m.Labels()
+	if len(labels) != 2 {
+		t.Fatalf("labels = %+v", labels)
+	}
+	for i, want := range []float64{-175, 120} {
+		lb := labels[i]
+		if lb.X != i || lb.Y != want || lb.YLoc != LocAbsolute || lb.Style != LabelNone {
+			t.Errorf("bar %d: got %+v, want plain text at %g", i, lb, want)
+		}
+	}
+}
+
 // The newest bar, run again as it changes, starts from the labels as they
 // were before it: a tick does not leave a label of its own behind.
 func TestLabelsRunAgain(t *testing.T) {

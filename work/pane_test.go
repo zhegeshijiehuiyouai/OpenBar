@@ -550,3 +550,62 @@ func TestAddTurnover(t *testing.T) {
 		t.Fatalf("the legend does not read %q", want)
 	}
 }
+
+func TestPinePaneTextAnchors(t *testing.T) {
+	a := pineChartFixture(t, `//@version=6
+indicator("Pane text")
+plot(100)
+plot(-100)
+if barstate.islast
+    label.new(bar_index - 12, -175, "844", style=label.style_none, textcolor=#ff00ff, size=size.normal)
+    label.new(bar_index - 24, 120, "879.9", style=label.style_none, textcolor=#ff00ff, size=size.large)
+    label.new(bar_index - 36, 0, "3.6", style=label.style_none, textcolor=#ff00ff, size=size.normal)
+    label.new(0, 900, "past", style=label.style_none)
+    label.new(bar_index, 800, "main", style=label.style_none, force_overlay=true)
+    label.new(bar_index, -700, "relative", style=label.style_none, yloc=yloc.belowbar)
+    label.new(bar_index, -600, "hidden", style=label.style_none, textcolor=na)
+`, 600)
+	tt := newTester(a, true)
+	defer tt.Close()
+	ind := &a.indicators[0]
+	pv := a.paneView(ind.ID)
+	for _, height := range []float32{250, 60} {
+		ind.Height = float64(height / (a.boxH - timeH))
+		a.cell.repaintData()
+		tt.Frame()
+		img := tt.Image()
+		_, panes := a.layout(a.boxH - timeH)
+		top := int(chartTop(a) + panes[0].y)
+		for barsBack, value := range map[int]float64{12: -175, 24: 120, 36: 0} {
+			x := int(barX(a, len(a.bars)-1-barsBack))
+			y := top + int(pv.shown.y(value, pv.ax))
+			first, last := top+int(height), top-1
+			for row := top; row < top+int(height); row++ {
+				for col := x - 18; col <= x+18; col++ {
+					if c := img.RGBAAt(col, row); c.R > 150 && c.B > 150 && c.G < 100 {
+						first, last = min(first, row), max(last, row)
+					}
+				}
+			}
+			if last-first < 5 || first <= top || last > y || last < y-6 {
+				t.Errorf("height %g, value %g: text rows %d..%d, want full text above anchor %d", height, value, first-top, last-top, y-top)
+			}
+		}
+		if pv.shown.lo != -175 || pv.shown.hi < 120 || pv.shown.hi >= 800 {
+			t.Errorf("unexpected pane range %v", pv.shown)
+		}
+	}
+	ind.setItemHidden("labels", true)
+	a.cell.repaintData()
+	tt.Frame()
+	if pv.shown.lo != -100 || pv.shown.hi != 100 {
+		t.Errorf("hidden labels changed scale: %v", pv.shown)
+	}
+	ind.setItemHidden("labels", false)
+	pv.scale = prices{manual: true, lo: -90, hi: 90}
+	a.cell.repaintData()
+	tt.Frame()
+	if pv.shown != pv.scale {
+		t.Errorf("labels changed manual scale: %v", pv.shown)
+	}
+}
