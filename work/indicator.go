@@ -242,7 +242,6 @@ type indicator struct {
 	Height  float64 `json:",omitempty"` // a pane's share of the chart's height
 	Source  string  `json:",omitempty"` // a key of sources, "" the close
 	Offset  float64 `json:",omitempty"` // bars the plots are drawn to the right
-	Toggles bool    `json:",omitempty"` // its switches shown under its legend row: see switches
 	// NoScale keeps an overlay out of the price axis's auto scale, as
 	// TradingView's "No scale": the candles fill the chart, and it runs off
 	// it where it strays.
