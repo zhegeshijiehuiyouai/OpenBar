@@ -109,6 +109,10 @@ func modelValue[T comparable](a *application, read func() T) *ui.Signal[T] {
 // publishUI hands the window what changed. Its readers mean the chart shown,
 // so they read on it even when a synced chart or another tab's published.
 func (a *application) publishUI() {
+	if a.trading.Open {
+		a.syncTradingIdentity()
+		a.autoRefreshTradeTab(a.trading.Tab)
+	}
 	a.on(a.activeCell(), func() {
 		for _, publish := range a.uiReaders {
 			publish()
@@ -207,7 +211,7 @@ func (a *application) render() {
 				})
 				a.syncLiqs()
 				a.strategySignalHook()
-				region(a.bottomBar)
+				ui.DynamicOn(func() bool { return panelState.Get().tools }, func(bool) { region(a.bottomBar) })
 				ui.Show(func() bool { return panelState.Get().watch == "bottom" }, func() {
 					ui.DynamicOn(func() bool { return panelState.Get().fold }, func(bool) { region(a.watchBandView) })
 				})
@@ -1179,6 +1183,11 @@ func (a *application) chartMenu(m *ui.Menu, price float64) {
 			a.manualScale()
 		}
 		a.publishUI()
+		a.cell.repaintData()
+	})
+	m.Item(lang.T("仅缩放 K 线")).ID("price-only").Checked(st.PriceOnly).OnClick(func() {
+		st.PriceOnly = !st.PriceOnly
+		a.save()
 		a.cell.repaintData()
 	})
 	for _, o := range scaleModes {

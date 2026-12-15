@@ -143,7 +143,6 @@ func TestScriptsFromTheFolder(t *testing.T) {
 	if k, _ := kindOf("pine:双均线"); ind == nil || k.broken == "" || ind.Params[0] != 5 {
 		t.Fatalf("gone: %+v, %+v", ind, k)
 	}
-	a.set.Chart.IndLegendInputs = true
 	tt := newTester(a, true)
 	if _, ok := tt.Find("双均线 5 21"); !ok {
 		t.Fatal("no legend row for the script that is gone")
@@ -196,14 +195,17 @@ func TestFolderAtStart(t *testing.T) {
 		t.Fatalf("at the start: %+v %+v", a.indicators, a.notices)
 	}
 	data, err := os.ReadFile(filepath.Join(a.indDir, "README.md"))
-	if err != nil || !strings.Contains(string(data), "_status.json") || !strings.Contains(string(data), readmeVersion) {
+	if err != nil || !strings.Contains(string(data), "_status.json") || string(data) != readmeText() {
 		t.Fatalf("README: %v", err)
 	}
-	// An older README is replaced, one of this version kept.
-	write(t, filepath.Join(a.indDir, "README.md"), "old")
-	writeReadme(a.indDir)
-	if data, _ := os.ReadFile(filepath.Join(a.indDir, "README.md")); string(data) == "old" {
-		t.Fatal("kept an old README")
+	// An older README is replaced, its first line from another text: a
+	// release's before the hash, or one whose text has changed since.
+	for _, old := range []string{"<!-- openbar-indicators-readme 7 -->\n" + readme, "<!-- openbar-indicators-readme 000000000000 -->\n" + readme} {
+		write(t, filepath.Join(a.indDir, "README.md"), old)
+		writeReadme(a.indDir)
+		if data, _ := os.ReadFile(filepath.Join(a.indDir, "README.md")); string(data) != readmeText() {
+			t.Fatalf("kept an old README: %.60q", data)
+		}
 	}
 }
 
@@ -349,7 +351,7 @@ func TestEditorFromListWarnsWithLineAndGoesBack(t *testing.T) {
 	write(t, filepath.Join(dir, "转换.pine"), `//@version=6
 indicator("转换", overlay = true)
 var line l = line(na)
-plotbar(open, high, low, close)
+label.set_x2(label(na), 1)
 plot(close)
 `)
 	files, _ := readScripts(dir, nil)
@@ -364,7 +366,7 @@ plot(close)
 		if a.ed == nil || a.indList {
 			t.Fatalf("the editor did not open from the list: editor %v, list %v", a.ed != nil, a.indList)
 		}
-		if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "第 4 行：OpenBar 还不画 plotbar") }) {
+		if !slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "第 4 行：OpenBar 还不支持 label.set_x2") }) {
 			t.Fatalf("no warning with its line in %q", tt.Texts())
 		}
 		if slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, "line.") }) {
@@ -894,69 +896,62 @@ plot(ta.ema(close, fast) - ta.ema(close, slow))
 	shot(t, tt, "indicator-inline-wrap")
 }
 
-func TestIndicatorBooleanInputsStayInSettings(t *testing.T) {
-	for _, overlay := range []bool{true, false} {
-		for _, legacy := range []bool{false, true} {
-			t.Run(fmt.Sprintf("overlay=%t/legacy=%t", overlay, legacy), func(t *testing.T) {
-				a, dir := customApp(t)
-				src := fmt.Sprintf(`//@version=6
-indicator("Layers", overlay = %t)
+// A script's switches (input.bool) open from its legend row under it, by
+// their groups: a click there turns a layer off and the script works itself
+// out again, its settings not opened; the row's button folds them away.
+func TestSwitchesUnderLegend(t *testing.T) {
+	a, _ := customApp(t)
+	tt := newTester(a, true)
+	const src = `//@version=6
+indicator("Layers", overlay = true)
 len = input.int(14, "Length")
 showW = input.bool(true, "1W", group = "Layers")
 showD = input.bool(true, "1D", group = "Layers")
 plot(showW ? ta.sma(close, len) : na, "W")
 plot(showD ? ta.sma(close, len * 2) : na, "D")
-`, overlay)
-				write(t, filepath.Join(dir, "Layers.pine"), src)
-				files, _ := readScripts(dir, nil)
-				a.takeScripts(files, false)
-				ind := findInd(a, "pine:Layers")
-				if ind == nil {
-					t.Fatal("Layers was not imported")
-				}
-				if legacy {
-					if err := json.Unmarshal([]byte(`{"Toggles":true}`), ind); err != nil {
-						t.Fatal(err)
-					}
-				}
-				tt := newTester(a, true)
-				row := findBounds(t, tt, "Layers")
-				tt.MoveTo(testPoint(row.X+row.W/2, row.Y+row.H/2))
-				tt.Frame()
-				tt.Frame()
-				for _, label := range []string{"开关：在图例下展开", "开关：收起", "开关 Layers 1W", "开关 Layers 1D"} {
-					if _, ok := tt.Find(label); ok {
-						t.Errorf("removed legend control %q is visible", label)
-					}
-				}
-				findBounds(t, tt, "隐藏指标")
-				findBounds(t, tt, "删除指标")
-				plotted := func(plot int) bool {
-					s := a.seriesFor(findInd(a, "pine:Layers"))
-					return !math.IsNaN(s.at(plot, len(a.bars)-1))
-				}
-				if !plotted(0) || !plotted(1) {
-					t.Fatal("enabled layers are not drawn")
-				}
-				click(t, tt, "指标设置")
-				findBounds(t, tt, "Layers 1D")
-				click(t, tt, "Layers 1W")
-				if ind.Params[1] != 0 || plotted(0) || !plotted(1) {
-					t.Fatalf("settings toggle: params %v, drawn W=%v D=%v", ind.Params, plotted(0), plotted(1))
-				}
-				click(t, tt, "确认")
-				if a.indDialog || ind.Params[1] != 0 || plotted(0) {
-					t.Fatal("settings change was not kept")
-				}
-				data, err := json.Marshal(ind)
-				if err != nil {
-					t.Fatal(err)
-				}
-				if strings.Contains(string(data), `"Toggles"`) {
-					t.Fatalf("obsolete legend state persisted: %s", data)
-				}
-			})
-		}
+`
+	before := readClipboard
+	readClipboard = func() string { return src }
+	t.Cleanup(func() { readClipboard = before })
+	click(t, tt, "指标")
+	click(t, tt, "我的脚本")
+	click(t, tt, "从剪贴板导入")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	ind := findInd(a, "pine:Layers")
+	if ind == nil {
+		t.Fatal("Layers was not imported")
+	}
+	if _, ok := tt.Find("开关 Layers 1W"); ok {
+		t.Fatal("the switches show before they are pinned")
+	}
+	row := findBounds(t, tt, "Layers 14")
+	tt.MoveTo(testPoint(row.X+row.W/2, row.Y+row.H/2))
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "开关：在图例下展开")
+	sw := findBounds(t, tt, "开关 Layers 1W")
+	if sw.Y < row.Y+row.H || sw.Y > row.Y+row.H+60 || sw.X > row.X+row.W {
+		t.Fatalf("the switches at %+v, not under the legend row at %+v", sw, row)
+	}
+	plotted := func() bool {
+		s := a.seriesFor(findInd(a, "pine:Layers"))
+		v := s.out[0][len(a.bars)-1]
+		return v == v // not NaN
+	}
+	if !plotted() {
+		t.Fatal("1W not drawn while on")
+	}
+	click(t, tt, "开关 Layers 1W")
+	if ind := findInd(a, "pine:Layers"); ind.Params[1] != 0 || plotted() || a.indDialog {
+		t.Fatalf("1W after a click: param %v, still drawn %v, settings open %v", ind.Params[1], plotted(), a.indDialog)
+	}
+	tt.MoveTo(testPoint(row.X+row.W/2, row.Y+row.H/2))
+	tt.Frame()
+	tt.Frame()
+	click(t, tt, "开关：收起")
+	if _, ok := tt.Find("开关 Layers 1W"); ok {
+		t.Fatal("the switches stay after unpinning")
 	}
 }
 
