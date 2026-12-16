@@ -89,36 +89,41 @@ func rolling(def string, f func(w []float64) float64) *bfn {
 		if !given(src) || !given(ln) {
 			return cx{}, errAt(x.t, "%s 少了参数", x.fn)
 		}
-		if c.local > c.depth && src.hist != nil { // c.depth counts the functions among c.local
-			// In an if, a switch or a loop, the call may not run on every bar,
-			// and a window it kept would have holes: one of high, of a variable,
-			// is read from the source's own past instead.
-			if src.histSlot > 0 {
-				c.requireHistory(src.histSlot-1, ln)
-			}
-			hist := src.hist
-			return numX(func(m *Machine) float64 {
-				n := length(ln.f(m))
-				if n < 1 || m.i < n-1 {
-					return nan
-				}
-				w := make([]float64, n)
-				for k := range w {
-					w[n-1-k] = hist(m, k)
-				}
-				return f(w)
-			}), nil
-		}
-		rec, b := c.record(src)
+		window := c.window(src, ln)
 		return numX(func(m *Machine) float64 {
-			rec(m)
-			w := win(m, b, length(ln.f(m)))
+			w := window(m)
 			if w == nil {
 				return nan
 			}
 			return f(w)
 		}), nil
 	}}
+}
+
+func (c *compiler) window(src, ln cx) func(*Machine) []float64 {
+	if c.local > c.depth && src.hist != nil { // c.depth counts the functions among c.local
+		// Conditional calls read the source's history to avoid holes on skipped bars.
+		if src.histSlot > 0 {
+			c.requireHistory(src.histSlot-1, ln)
+		}
+		hist := src.hist
+		return func(m *Machine) []float64 {
+			n := length(ln.f(m))
+			if n < 1 || m.i < n-1 {
+				return nil
+			}
+			w := make([]float64, n)
+			for k := range w {
+				w[n-1-k] = hist(m, k)
+			}
+			return w
+		}
+	}
+	rec, b := c.record(src)
+	return func(m *Machine) []float64 {
+		rec(m)
+		return win(m, b, length(ln.f(m)))
+	}
 }
 
 func anyNaN(w []float64) bool {
@@ -441,6 +446,26 @@ func init() {
 			return extremeAt(w, -1)
 		}),
 		"ta.range": rolling("", func(w []float64) float64 { return extreme(w, 1) - extreme(w, -1) }),
+		"ta.percentile_nearest_rank": {params: []string{"source", "length", "percentage"}, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
+			if err := need(x, a, []string{"source", "length", "percentage"}, "source", "length", "percentage"); err != nil {
+				return cx{}, err
+			}
+			window := c.window(a[0], a[1])
+			return numX(func(m *Machine) float64 {
+				w := window(m)
+				p := a[2].f(m)
+				if w == nil || math.IsNaN(p) || p < 0 || p > 100 {
+					return nan
+				}
+				s := slices.DeleteFunc(slices.Clone(w), math.IsNaN)
+				if len(s) == 0 {
+					return nan
+				}
+				sort.Float64s(s)
+				rank := max(1, int(math.Ceil(p*float64(len(s))/100)))
+				return s[rank-1]
+			}), nil
+		}},
 		"ta.percentrank": rolling("", func(w []float64) float64 {
 			cur := w[len(w)-1]
 			if math.IsNaN(cur) {
