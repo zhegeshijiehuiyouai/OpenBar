@@ -121,53 +121,37 @@ func TestPathEndpointControls(t *testing.T) {
 				if !a.selected().StartHead.on(false) || a.selected().EndHead.on(true) {
 					t.Fatal("cancel kept endpoint preview")
 				}
-				click(t, tt, lang.T("画线设置"))
-				choosePathEndpoint(t, tt, "起点", false)
-				choosePathEndpoint(t, tt, "终点", true)
-				click(t, tt, lang.T("存为默认"))
-				click(t, tt, lang.T("确认"))
-				if a.selected().StartHead.on(false) || !a.selected().EndHead.on(true) {
-					t.Fatal("confirm lost endpoint selection")
-				}
 				fresh := a.newDrawing("path", 2, 3)
-				if fresh.StartHead.on(false) || !fresh.EndHead.on(true) {
-					t.Fatal("saved default lost endpoints")
+				if !fresh.StartHead.on(false) || fresh.EndHead.on(true) {
+					t.Fatal("cancel changed the last confirmed endpoint defaults")
 				}
+				click(t, tt, lang.T("画线设置"))
 				choosePathEndpoint(t, tt, "起点", true)
 				choosePathEndpoint(t, tt, "终点", false)
+				click(t, tt, lang.T("确认"))
 				if !a.selected().StartHead.on(false) || a.selected().EndHead.on(true) {
+					t.Fatal("confirm lost endpoint selection")
+				}
+				fresh = a.newDrawing("path", 2, 3)
+				if !fresh.StartHead.on(false) || fresh.EndHead.on(true) {
+					t.Fatal("saved default lost endpoints")
+				}
+				choosePathEndpoint(t, tt, "起点", false)
+				choosePathEndpoint(t, tt, "终点", true)
+				if a.selected().StartHead.on(false) || !a.selected().EndHead.on(true) {
 					t.Fatal("toolbar retained endpoint state from before dialog confirmation")
 				}
+				fresh = a.newDrawing("path", 3, 3)
+				if fresh.StartHead.on(false) || !fresh.EndHead.on(true) {
+					t.Fatal("toolbar did not remember endpoint defaults")
+				}
+				click(t, tt, lang.T("画线设置"))
+				click(t, tt, lang.T("恢复默认"))
+				if a.selected().StartHead.on(false) || !a.selected().EndHead.on(true) {
+					t.Fatal("reset did not restore the last edited endpoints")
+				}
+				click(t, tt, lang.T("确认"))
 			})
 		}
-	}
-}
-
-func TestDrawingColorPen(t *testing.T) {
-	for _, dark := range []bool{false, true} {
-		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
-			a, tt := pathEndpointApp(t, dark)
-			r, ok := tt.Find(lang.T("画线颜色"))
-			if !ok {
-				t.Fatal("missing pen color trigger")
-			}
-			upper := ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H - 7}
-			stripe := ui.Rect{X: r.X, Y: r.Y + r.H - 7, W: r.W, H: 7}
-			if inkIn(tt, upper, paletteFor(dark).text) < 8 {
-				t.Fatal("no pen icon above color underline")
-			}
-			count := func(box ui.Rect, hex string) int {
-				return countPixels(tt.Image(), box, func(p color.RGBA) bool { return near8(p, s.Hex(hex), 20) })
-			}
-			if count(upper, "#F23645") > 0 || count(stripe, "#F23645") < 40 {
-				t.Fatal("color trigger must show a narrow underline below the pen")
-			}
-			openDrawingColors(t, tt, lang.T("画线颜色"))
-			click(t, tt, "#2962FF")
-			if count(stripe, "#2962FF") < 40 || a.selected().Color != hx("#2962FF") {
-				t.Fatal("pen underline did not follow palette selection")
-			}
-			shot(t, tt, "drawing-color-pen-"+map[bool]string{false: "light", true: "dark"}[dark])
-		})
 	}
 }

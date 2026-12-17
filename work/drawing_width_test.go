@@ -141,6 +141,23 @@ func TestDrawingWidthDropdown(t *testing.T) {
 	}
 }
 
+func TestDrawingWidthFollowsSettings(t *testing.T) {
+	for _, locale := range []string{"zh-CN", "en"} {
+		t.Run(locale, func(t *testing.T) {
+			a, tt := drawingWidthApp(t, true, locale)
+			drawingWidthClosed(t, tt, 2)
+			click(t, tt, lang.T("画线设置"))
+			click(t, tt, lang.F("线宽 %g", float64(4)))
+			click(t, tt, lang.T("确认"))
+			if a.drawDialog || a.selected() == nil || a.selected().Width != 4 {
+				t.Fatalf("confirming 4px left settings open %v, selected drawing %+v", a.drawDialog, a.selected())
+			}
+			drawingWidthClosed(t, tt, 4)
+			drawingWidthChoose(t, a, tt, 1)
+		})
+	}
+}
+
 func TestDrawingWidthUndoRedo(t *testing.T) {
 	a, tt := drawingWidthApp(t, true, "zh-CN")
 	id := a.sel

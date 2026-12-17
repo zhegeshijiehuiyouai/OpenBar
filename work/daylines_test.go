@@ -131,8 +131,8 @@ func TestDayLineSettings(t *testing.T) {
 	a := testApp()
 	a.set.Chart.Zone = "Asia/Shanghai"
 	tt := newTester(a, true)
-	openSettings(t, tt, "版面")
-	click(t, tt, "交易日间隔")
+	openSettings(t, tt, "图表")
+	click(t, tt, "交易日分隔线")
 	click(t, tt, "1 像素")
 	click(t, tt, "3 像素")
 	click(t, tt, "坐标和线条")

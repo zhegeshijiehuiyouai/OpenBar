@@ -39,10 +39,10 @@ var settingsPages = []struct {
 	style bool
 }{
 	{"外观", lookIcon, (*application).lookPage, true},
-	{"商品代码", candleIcon, (*application).candlesPage, true},
+	{"K线", candleIcon, (*application).candlesPage, true},
 	{"状态行", chartIcon, (*application).statusLinePage, true},
 	{"坐标和线条", scaleIcon, (*application).scalesPage, true},
-	{"版面", chartIcon, (*application).chartPage, true},
+	{"图表", chartIcon, (*application).chartPage, true},
 	{"数据源", dataIcon, (*application).dataPage, false},
 	{"缓存管理", dataIcon, (*application).klineCachePage, false},
 	{"本地接口", apiIcon, (*application).apiPage, false},
@@ -316,9 +316,9 @@ func (a *application) dropdown(key string, opts []option, cur string, set func(s
 
 // well follows the effective color, including inherited defaults.
 func (a *application) well(key string, read func() (s.Color, hexColor), set func(hexColor)) ui.Element {
-	theme := ui.NewMemo(ui.Current().Theme)
+	theme := ui.Current().Theme()
 	current, _ := read()
-	return a.drawingColorControl(theme.Peek(), a.pal, key, current, set, false, read)
+	return a.drawingColorControl(theme, a.pal, key, current, set, false, read)
 }
 
 // upDown is a pair of color wells, for rising and for falling bars.
@@ -342,6 +342,14 @@ func (a *application) lookPage(t *ui.Theme, k palette) {
 	row("界面缩放", func() {
 		a.dropdown("界面缩放", zooms, strconv.FormatFloat(a.uiZoom(), 'f', -1, 64), func(v string) { st.Zoom, _ = strconv.ParseFloat(v, 64) }).
 			Tooltip(lang.T("整个窗口的文字、图标和图表一起放大缩小；也可以按 ⌘= 和 ⌘-，⌘0 回到实际大小"))
+	})
+	row("标签宽度", func() {
+		cur := ""
+		if st.TabWidth != 0 {
+			cur = strconv.FormatFloat(st.TabWidth, 'f', -1, 64)
+		}
+		a.dropdown("标签宽度", tabWidths, cur, func(v string) { st.TabWidth, _ = strconv.ParseFloat(v, 64) }).
+			Tooltip(lang.T("顶部每个标签的宽度；标签多到放不下时一起变窄，文字放不下以省略号结尾"))
 	})
 	row("自选列表", func() {
 		a.dropdown("自选列表", watchPlaces, st.Watchlist, func(v string) { st.Watchlist = v }).
@@ -432,7 +440,7 @@ func (a *application) candlesPage(t *ui.Theme, k palette) {
 // chartPage is the chart's background, lines and margins.
 func (a *application) chartPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
-	section(t, "图表基本样式")
+	section(t, "背景和网格")
 	row("背景", func() {
 		a.well("背景", func() (s.Color, hexColor) { return st.Background.or(k.bg), st.Background }, func(h hexColor) { st.Background = h })
 	})
@@ -442,16 +450,23 @@ func (a *application) chartPage(t *ui.Theme, k palette) {
 	a.checkRow(&st.HorzGrid, "水平网格线", func() {
 		a.well("水平网格线颜色", func() (s.Color, hexColor) { return st.HorzColor.or(k.grid), st.HorzColor }, func(h hexColor) { st.HorzColor = h })
 	})
-	a.checkRow(&st.Breaks, "交易日间隔", func() {
+	a.checkRow(&st.Breaks, "交易日分隔线", func() {
 		a.well("分隔线颜色", func() (s.Color, hexColor) { return st.BreakColor.or(k.breaks()), st.BreakColor }, func(h hexColor) { st.BreakColor = h })
 		a.dropdown("分隔线线型", crossStyles, st.BreakStyle, func(v string) { st.BreakStyle = v }).Style(s.Width(120))
 		a.dropdown("分隔线粗细", lineWidths, strconv.Itoa(st.BreakWidth), func(v string) { st.BreakWidth, _ = strconv.Atoi(v) }).Style(s.Width(96))
 	})
-	row("十字线", func() {
-		a.well("十字线颜色", func() (s.Color, hexColor) { return st.Cross.or(k.cross), st.Cross }, func(h hexColor) { st.Cross = h })
-		a.dropdown("十字线线型", crossStyles, st.CrossStyle, func(v string) { st.CrossStyle = v }).Style(s.Width(120))
+	row("十字光标", func() {
+		a.well("十字光标颜色", func() (s.Color, hexColor) { return st.Cross.or(k.cross), st.Cross }, func(h hexColor) { st.Cross = h })
+		a.dropdown("十字光标线型", crossStyles, st.CrossStyle, func(v string) { st.CrossStyle = v }).Style(s.Width(120))
 	})
-	a.checkRow(&st.Watermark, "水印", nil)
+	a.checkRow(&st.Watermark, "水印", func() {
+		a.well("水印颜色", func() (s.Color, hexColor) { return st.WatermarkColor.or(k.text.Alpha(0.07)), st.WatermarkColor }, func(h hexColor) { st.WatermarkColor = h })
+		cur := ""
+		if st.WatermarkSize != 0 {
+			cur = strconv.FormatFloat(st.WatermarkSize, 'f', -1, 64)
+		}
+		a.dropdown("水印大小", watermarkSizes, cur, func(v string) { st.WatermarkSize, _ = strconv.ParseFloat(v, 64) }).Style(s.Width(96))
+	})
 
 	section(t, "边距")
 	margin := func(name string, v *float64, hi float64, unit string) {
@@ -489,7 +504,14 @@ func (a *application) scalesPage(t *ui.Theme, k palette) {
 	st := &a.set.Chart
 	section(t, "价格坐标")
 	row("坐标模式", func() { a.dropdown("坐标模式", scaleModes, st.Scale, func(v string) { st.Scale = v }) })
-	a.checkRow(&st.PriceOnly, "仅缩放 K 线", nil)
+	row("自动缩放", func() {
+		autoValue := ui.NewSignal(!st.HoldScale)
+		ui.Checkbox(autoValue, lang.T("新开图表默认开启")).OnChange(func() { st.HoldScale = !autoValue.Peek() }).Key("check-新开图表默认开启").
+			Tooltip(lang.T("不勾时，新开的图表和换品种、换周期后，价格坐标固定在第一次显示的范围，不跟着 K 线缩放；右键菜单的「自动缩放价格」随时可以打开"))
+
+		priceOnlyValue := ui.NewSignal(st.PriceOnly)
+		ui.Checkbox(priceOnlyValue, lang.T("仅缩放 K 线")).OnChange(func() { st.PriceOnly = priceOnlyValue.Peek(); a.publishUI(); a.cell.repaintData() }).Key("check-仅缩放 K 线")
+	})
 	row("自动和对数按钮", func() {
 		a.dropdown("自动和对数按钮", buttonModes, st.Buttons, func(v string) { st.Buttons = v })
 	})

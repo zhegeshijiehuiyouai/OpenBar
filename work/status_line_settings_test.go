@@ -197,7 +197,7 @@ func TestStatusLineSettingsNavigation(t *testing.T) {
 			tt := newTester(a, true)
 			click(t, tt, lang.T("图表设置"))
 			lastY := float32(-1)
-			for _, name := range []string{"外观", "商品代码", "状态行", "坐标和线条", "版面", "数据源", "缓存管理", "本地接口", "同步", "交易", "关于"} {
+			for _, name := range []string{"外观", "K线", "状态行", "坐标和线条", "图表", "数据源", "缓存管理", "本地接口", "同步", "交易", "关于"} {
 				r := findBounds(t, tt, lang.T(name))
 				if r.Y <= lastY {
 					t.Fatalf("page %q is out of order", name)
@@ -219,7 +219,7 @@ func TestStatusLineSettingsNavigation(t *testing.T) {
 			if a.set.Chart.Title || !a.set.Chart.Logo {
 				t.Fatal("Title changed the stored Logo preference")
 			}
-			click(t, tt, lang.T("版面"))
+			click(t, tt, lang.T("图表"))
 			click(t, tt, lang.T("状态行"))
 			if _, ok := tt.Find("Logo"); ok {
 				t.Fatal("Logo is available without Title")
@@ -232,9 +232,9 @@ func TestStatusLineSettingsNavigation(t *testing.T) {
 			if st.Values || st.Change || st.VolumeValue || st.IndLegendValues || !st.Volume || !st.IndValues {
 				t.Fatalf("status line settings affected wrong fields: %+v", st)
 			}
-			click(t, tt, lang.T("版面"))
+			click(t, tt, lang.T("图表"))
 			shot(t, tt, "canvas-settings-"+tag)
-			for _, name := range []string{"垂直网格线", "水平网格线", "交易日间隔"} {
+			for _, name := range []string{"垂直网格线", "水平网格线", "交易日分隔线"} {
 				click(t, tt, lang.T(name))
 			}
 			if a.set.Chart.VertGrid || a.set.Chart.HorzGrid || !a.set.Chart.Breaks || a.set.Chart.BreakStyle != "dotted" {

@@ -48,7 +48,7 @@ type toolGroup struct {
 func (a *application) toolGroups() []toolGroup {
 	return []toolGroup{
 		{"line", "更多线条工具", "趋势线、射线、水平线和垂直线", []string{"trend", "ray", "hline", "hray", "vline"}, &a.set.LineTool, &a.lineMenu},
-		{"proj", "更多预测和测量工具", "盈亏比、价格区间和锚定 VWAP", []string{"long", "short", "range", "avwap"}, &a.set.ProjTool, &a.projMenu},
+		{"proj", "更多预测和测量工具", "盈亏比、价格区间、锚定 VWAP 和固定范围成交量分布", []string{"long", "short", "range", "avwap", "vprange"}, &a.set.ProjTool, &a.projMenu},
 		{"brush", "更多画笔工具", "画笔和路径", []string{"brush", "path"}, &a.set.BrushTool, &a.brushMenu},
 		{"fib", "更多斐波那契工具", "斐波那契回撤、通道和江恩箱", []string{"fib", "fib_channel", "gann_box"}, &a.set.FibTool, &a.fibMenu},
 		{"text", "更多文字工具", "文字、标注和箭头", []string{"text", "callout", "arrow_up", "arrow_down"}, &a.set.TextTool, &a.textMenu},
@@ -799,11 +799,11 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 		grip()
 		ui.Text(lang.T(tool.label)).Style(s.FontSize(12), s.TextColor(t.TextMuted), s.Padding(0, 6, 0, 4), s.SingleLine(true))
 		if d.Kind != "range" && !isPosition(d.Kind) { // those take the up and down colors
-			a.drawingColorPen(t, k, "画线颜色", drawColor(d, k), func(h hexColor) {
+			a.drawingColorControl(t, k, "画线颜色", drawColor(d, k), func(h hexColor) {
 				a.remember("color:" + id)
 				d.Color = h
 				a.saveDrawingStyle(d)
-			}).Tooltip(lang.T("颜色"))
+			}, true, nil).Tooltip(lang.T("颜色"))
 		}
 		switch d.Kind {
 		case "text", "callout", "arrow_up", "arrow_down":
@@ -869,8 +869,6 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 						a.remember("")
 						*end.value = triOf(on)
 						a.saveDrawingStyle(d)
-						a.publishUI()
-						a.cell.repaintData()
 					})
 				}
 			}
@@ -918,7 +916,7 @@ func (a *application) drawingBarItems(t *ui.Theme, k palette, d *drawing, tool d
 }
 
 func (a *application) drawingWidth(t *ui.Theme, k palette, d *drawing) {
-	width := ui.NewSignal(float64(lineWidth(d)))
+	width := modelValue(a, func() float64 { return float64(lineWidth(d)) })
 	choice := ui.SelectBase(width)
 	choice.Trigger.Key("drawing-width").Label(lang.T("线宽")).Tooltip(lang.T("线宽")).
 		Style(s.Width(72), s.Height(28), s.NoShrink(true), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Justify(s.Center), s.Radius(4), s.Cursor(s.CursorPointer), s.Hover(s.Background(k.hover))).
@@ -927,8 +925,6 @@ func (a *application) drawingWidth(t *ui.Theme, k palette, d *drawing) {
 				a.remember("")
 				d.Width = w
 				a.saveDrawingStyle(d)
-				a.publishUI()
-				a.cell.repaintData()
 			}
 		}).Children(func() {
 		ui.Box().Style(s.Width(20), s.Height(func() float32 { return float32(width.Get()) }), s.Radius(2), s.Background(t.Text))

@@ -33,6 +33,7 @@ type settings struct {
 	Watch        []string
 	Chart        style
 	Drawings     map[string][]drawing // by market
+	DrawColors   []hexColor           `json:",omitempty"`
 	Magnet       bool
 	AutoUpdate   bool // check for a new version now and then
 	KlineCacheMB int  // per data.json, in MiB
@@ -62,6 +63,7 @@ type settings struct {
 	// section's key and an exchange, as last picked: "" for every one.
 	SearchKind, SearchExchange string        `json:",omitempty"`
 	Screener                   screenerPrefs `json:",omitzero"`
+	Market                     mktPrefs      `json:",omitzero"`
 	// The choices kept from one run to the next, as last made: the
 	// watchlist's sort and flag filter ("" all, "any" or a flag's key),
 	// drawings hidden, the text, brush and Fibonacci tools the column shows,
@@ -102,7 +104,6 @@ type settings struct {
 
 	// DrawDefaults remembers each tool's last edited style without its points.
 	DrawDefaults map[string]drawing `json:",omitempty"`
-	DrawColors   []hexColor         `json:",omitempty"`
 
 	DrawBarX, DrawBarY float64
 

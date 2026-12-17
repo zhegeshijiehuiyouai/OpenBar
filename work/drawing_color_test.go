@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	s "github.com/egoist/mygo/style"
+	"image/color"
 	"math"
 	"path/filepath"
 	"strconv"
@@ -372,5 +374,72 @@ func TestDrawingColorCustomKeepsDialogPreviewUnsaved(t *testing.T) {
 	click(t, tt, lang.T("确认"))
 	if got := loadSettings(a.file).Drawings[a.symbol][0].Color; got != hx("#123456") {
 		t.Fatalf("confirm did not persist the custom color: %+v", got)
+	}
+}
+
+func TestDrawingColorPen(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		t.Run(map[bool]string{false: "light", true: "dark"}[dark], func(t *testing.T) {
+			a := testApp()
+			a.file = filepath.Join(t.TempDir(), "settings.json")
+			a.set.Drawings = map[string][]drawing{a.symbol: {{ID: 1, Kind: "hline", Width: 2, Color: hx("#F23645"), Pts: []point{{T: a.bars[len(a.bars)-20].T, P: 80000}}}}}
+			a.sel = 1
+			tt := newTester(a, dark)
+			t.Cleanup(tt.Close)
+			r, ok := tt.Find(lang.T("画线颜色"))
+			if !ok {
+				t.Fatal("missing pen color trigger")
+			}
+			upper := ui.Rect{X: r.X, Y: r.Y, W: r.W, H: r.H - 7}
+			stripe := ui.Rect{X: r.X, Y: r.Y + r.H - 7, W: r.W, H: 7}
+			if inkIn(tt, upper, paletteFor(dark).text) < 8 {
+				t.Fatal("no pen icon above color underline")
+			}
+			count := func(box ui.Rect, hex string) int {
+				return countPixels(tt.Image(), box, func(p color.RGBA) bool { return near8(p, s.Hex(hex), 20) })
+			}
+			if count(upper, "#F23645") > 0 || count(stripe, "#F23645") < 40 {
+				t.Fatal("color trigger must show a narrow underline below the pen")
+			}
+			openDrawingColors(t, tt, lang.T("画线颜色"))
+			click(t, tt, "#2962FF")
+			if count(stripe, "#2962FF") < 40 || a.selected().Color != hx("#2962FF") {
+				t.Fatal("pen underline did not follow palette selection")
+			}
+			shot(t, tt, "drawing-color-pen-"+map[bool]string{false: "light", true: "dark"}[dark])
+		})
+	}
+}
+
+func TestDrawingColorCustomCancelPreservesInheritance(t *testing.T) {
+	a, tt := drawingColorApp(t, true)
+	a.selected().Color = hexColor{}
+	a.publishUI()
+	tt.Frame()
+	click(t, tt, lang.T("画线设置"))
+	openDrawingColors(t, tt, lang.F("%s颜色", lang.T("线条")))
+	click(t, tt, lang.T("自定义颜色"))
+	typeDrawingColorField(t, tt, "Hex", "#123456")
+	click(t, tt, lang.T("取消"))
+	if a.selected().Color.set() {
+		t.Fatal("canceling the custom editor replaced the inherited drawing color")
+	}
+}
+
+func TestDrawingColorDialogResetRefreshesPalette(t *testing.T) {
+	a, tt := drawingColorApp(t, true)
+	click(t, tt, lang.T("画线设置"))
+	label := lang.F("%s颜色", lang.T("线条"))
+	openDrawingColors(t, tt, label)
+	click(t, tt, "#F23645")
+	press(tt, 0, ui.KeyEscape)
+	click(t, tt, lang.T("恢复默认"))
+	openDrawingColors(t, tt, label)
+	if !tt.Checked("#2962FF") {
+		t.Fatal("reset left the previous drawing color selected")
+	}
+	typeDrawingColorField(t, tt, lang.T("不透明度百分比"), "37")
+	if a.selected().Color != hx("#2962ff5e") {
+		t.Fatalf("opacity after reset used stale drawing color: %+v", a.selected().Color)
 	}
 }

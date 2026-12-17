@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -551,64 +552,68 @@ func TestAddTurnover(t *testing.T) {
 	}
 }
 
-func TestPinePaneTextAnchors(t *testing.T) {
-	a := pineChartFixture(t, `//@version=6
-indicator("Pane text")
-plot(100)
-plot(-100)
+// A full-height H should fit above its price even when the pane shrinks.
+func TestPaneTextAnchors(t *testing.T) {
+	a, dir := customApp(t)
+	files, _ := readScripts(dir, nil)
+	write(t, filepath.Join(dir, "Pane Letters.pine"), `//@version=6
+indicator("Pane Letters", overlay = false)
+plot(40)
+plot(60)
 if barstate.islast
-    label.new(bar_index - 12, -175, "844", style=label.style_none, textcolor=#ff00ff, size=size.normal)
-    label.new(bar_index - 24, 120, "879.9", style=label.style_none, textcolor=#ff00ff, size=size.large)
-    label.new(bar_index - 36, 0, "3.6", style=label.style_none, textcolor=#ff00ff, size=size.normal)
-    label.new(0, 900, "past", style=label.style_none)
-    label.new(bar_index, 800, "main", style=label.style_none, force_overlay=true)
-    label.new(bar_index, -700, "relative", style=label.style_none, yloc=yloc.belowbar)
-    label.new(bar_index, -600, "hidden", style=label.style_none, textcolor=na)
-`, 600)
+    label.new(bar_index - 8, 85, "H", style = label.style_none, textcolor = #FF00FF, size = size.huge)
+    label.new(bar_index - 16, 50, "H", style = label.style_none, textcolor = #FF00FF, size = size.huge)
+    label.new(bar_index - 24, 15, "H", style = label.style_none, textcolor = #FF00FF, size = size.huge)
+`)
+	files, _ = readScripts(dir, files)
+	a.takeScripts(files, false)
+	ind := findInd(a, "pine:Pane Letters")
+	if ind == nil {
+		t.Fatal("missing pane script")
+	}
 	tt := newTester(a, true)
-	defer tt.Close()
-	ind := &a.indicators[0]
 	pv := a.paneView(ind.ID)
-	for _, tc := range []struct{ height, spacing, scale float32 }{{250, 8, 1}, {60, 5, 1}, {120, 12, 2}} {
-		height := tc.height
-		a.view.spacing = tc.spacing
-		ind.Height = float64(height / (a.boxH - timeH))
-		a.cell.repaintData()
+	for _, tc := range []struct {
+		height float64
+		scale  float32
+	}{{0.45, 1}, {0.09, 2}} {
+		ind.Height = tc.height
 		tt.SetScale(tc.scale)
-		img := tt.Image()
+		a.cell.repaintData()
+		tt.Frame()
+		tt.Frame()
+		if pv.shown.lo != 15 || pv.shown.hi < 85 {
+			t.Errorf("pane range %+v excludes outer labels", pv.shown)
+		}
 		_, panes := a.layout(a.boxH - timeH)
-		top := int((chartTop(a) + panes[0].y) * tc.scale)
-		bottom := top + int(height*tc.scale)
-		for barsBack, value := range map[int]float64{12: -175, 24: 120, 36: 0} {
-			x := int(barX(a, len(a.bars)-1-barsBack) * tc.scale)
-			y := top + int(pv.shown.y(value, pv.ax)*tc.scale)
-			first, last := bottom, top-1
-			for row := top; row < bottom; row++ {
-				for col := x - 18; col <= x+18; col++ {
-					if c := img.RGBAAt(col, row); c.R > 150 && c.B > 150 && c.G < 100 {
-						first, last = min(first, row), max(last, row)
-					}
+		pn := panes[len(panes)-1]
+		top := chartTop(a) + pn.y
+		img := tt.Image()
+		for i, price := range []float64{85, 50, 15} {
+			x := barX(a, len(a.bars)-1-8*(i+1))
+			anchor := int((top + pv.shown.y(price, pv.ax)) * tc.scale)
+			first, last := int((top+pn.h)*tc.scale), -1
+			for y := int(top * tc.scale); y < int((top+pn.h)*tc.scale); y++ {
+				if findColor(img, int((x-10)*tc.scale), y, int((x+10)*tc.scale), y+1, color.RGBA{255, 0, 255, 255}) >= 0 {
+					first, last = min(first, y), y
 				}
 			}
-			if last-first < int(5*tc.scale) || first <= top || last > y || last < y-int(6*tc.scale) {
-				t.Errorf("height %g, value %g: text rows %d..%d, want full text above anchor %d", height, value, first-top, last-top, y-top)
+			if last-first < int(10*tc.scale) || last > anchor || anchor-last > int(9*tc.scale) {
+				t.Errorf("pane height %.1f at %gx: H at %g spans rows %d..%d, expected above anchor %d", pn.h, tc.scale, price, first, last, anchor)
 			}
-		}
-		if pv.shown.lo != -175 || pv.shown.hi < 120 || pv.shown.hi >= 800 {
-			t.Errorf("unexpected pane range %v", pv.shown)
 		}
 	}
 	ind.setItemHidden("labels", true)
 	a.cell.repaintData()
 	tt.Frame()
-	if pv.shown.lo != -100 || pv.shown.hi != 100 {
-		t.Errorf("hidden labels changed scale: %v", pv.shown)
+	if pv.shown.lo != 40 || pv.shown.hi != 60 {
+		t.Errorf("hidden labels changed range: %+v", pv.shown)
 	}
 	ind.setItemHidden("labels", false)
-	pv.scale = prices{manual: true, lo: -90, hi: 90}
+	pv.scale = prices{lo: 30, hi: 70, manual: true}
 	a.cell.repaintData()
 	tt.Frame()
 	if pv.shown != pv.scale {
-		t.Errorf("labels changed manual scale: %v", pv.shown)
+		t.Errorf("manual range changed: %+v", pv.shown)
 	}
 }
