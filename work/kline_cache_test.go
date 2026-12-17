@@ -156,6 +156,13 @@ func TestKlineCachePathsSeparateIntervalsAndProfiles(t *testing.T) {
 	if upper.path(root) == minute.path(root) {
 		t.Fatal("case-insensitive Windows symbol paths collide")
 	}
+	for _, iv := range []string{"5s", "15s", "30s"} {
+		key := minute
+		key.Interval = iv
+		if path := key.path(root); !strings.Contains(path, iv[:len(iv)-1]+"-second") || path == minute.path(root) {
+			t.Fatalf("seconds cache path: %q", path)
+		}
+	}
 }
 
 func TestKlineCacheFeedRendersOfflineBars(t *testing.T) {

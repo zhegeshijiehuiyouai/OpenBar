@@ -139,7 +139,7 @@ func intervalPart(key string) string {
 	if !ok {
 		return cachePart(key)
 	}
-	unit := map[byte]string{'m': "minute", 'h': "hour", 'd': "day", 'w': "week", 'M': "month"}[iv.Unit]
+	unit := map[byte]string{'s': "second", 'm': "minute", 'h': "hour", 'd': "day", 'w': "week", 'M': "month"}[iv.Unit]
 	return strconv.Itoa(iv.N) + "-" + unit
 }
 

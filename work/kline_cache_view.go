@@ -136,7 +136,7 @@ func (a *application) klineCachePage(t *ui.Theme, k palette) {
 func klinePeriodName(part string) string {
 	n, unit, ok := strings.Cut(part, "-")
 	if ok {
-		suffix := map[string]string{"minute": "m", "hour": "h", "day": "d", "week": "w", "month": "M"}[unit]
+		suffix := map[string]string{"second": "s", "minute": "m", "hour": "h", "day": "d", "week": "w", "month": "M"}[unit]
 		if iv, valid := intervalOf(n + suffix); suffix != "" && valid {
 			return iv.name()
 		}

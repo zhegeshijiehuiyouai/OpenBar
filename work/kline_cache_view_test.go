@@ -136,3 +136,30 @@ func TestKlineCacheManagerErrorAndHealthyRows(t *testing.T) {
 		t.Fatal("corrupt legacy data was deleted")
 	}
 }
+
+func TestKlineCacheManagerSeconds(t *testing.T) {
+	lang.Set("en")
+	defer lang.Set("")
+	a := testApp()
+	a.icons.dir = t.TempDir()
+	a.syncKlinePolicy()
+	root := filepath.Join(a.icons.dir, "klines")
+	key := klineCacheKey{Source: "Binance", Market: "spot", Symbol: "BTCUSDT", Profile: "default"}
+	for _, iv := range []string{"5s", "15s", "30s"} {
+		key.Interval = iv
+		seedPolicyCache(t, &a.klines, root, key, 10)
+	}
+	a.spawn = func(fn func()) { fn() }
+	tt := newTester(a, true)
+	defer tt.Close()
+	a.openSettingsPage("缓存管理")
+	tt.Frame()
+	tt.Frame()
+	if len(a.klineView.rows) != 1 {
+		t.Fatalf("seconds inventory: %+v", a.klineView.rows)
+	}
+	want := lang.F("%s · %d 个周期：%s", klineBytes(a.klineView.rows[0].Bytes), 3, "15s, 30s, 5s")
+	if !tt.HasText(want) {
+		t.Fatalf("seconds labels: want %q, got %v", want, tt.Texts())
+	}
+}
