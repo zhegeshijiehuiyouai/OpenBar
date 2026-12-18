@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -8,6 +9,54 @@ import (
 
 	"candle/lang"
 )
+
+func TestStatusLineInputsWithUpstreamSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name, mode            string
+		global, hidden, shown bool
+	}{
+		{"personal default", "", false, false, false},
+		{"global enabled", "", true, false, true},
+		{"upstream hidden", "", true, true, false},
+		{"personal show override", "show", false, true, true},
+		{"personal hide override", "hide", true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := fmt.Sprintf(`{"Chart":{"IndLegendInputs":%t},"Charts":[{"Symbol":"BTCUSDT","Interval":"1h","Indicators":[{"Kind":"ma","LegendInputs":%q,"NoStatusInputs":%t}]}]}`, tc.global, tc.mode, tc.hidden)
+			a := testAppFrom(parseSettings([]byte(data)))
+			tt := newTester(a, true)
+			if _, ok := tt.Find("MA 5"); ok != tc.shown {
+				t.Fatalf("input visibility = %v, want %v", ok, tc.shown)
+			}
+			if !tc.shown {
+				findBounds(t, tt, "MA")
+			}
+		})
+	}
+}
+
+func TestStatusLineValuesWithIndicatorOverrides(t *testing.T) {
+	for _, global := range []bool{false, true} {
+		for _, hidden := range []bool{false, true} {
+			t.Run(fmt.Sprintf("global=%t/hidden=%t", global, hidden), func(t *testing.T) {
+				a := withIndicators("ma")
+				a.set.Chart.IndLegendValues = global
+				ind := &a.indicators[0]
+				ind.NoStatusValues = hidden
+				tt := newTester(a, true)
+				kind := kindOfMust(t, "ma")
+				s := a.seriesFor(ind)
+				value := a.valueText(kind, s.at(0, len(a.bars)-1))
+				if got := tt.HasText(value); got != (global && !hidden) {
+					t.Fatalf("legend value visibility = %v, want %v", got, global && !hidden)
+				}
+				if len(a.newestTags(ind, kind, s, true)) == 0 {
+					t.Fatal("status line override hid the price axis label")
+				}
+			})
+		}
+	}
+}
 
 func TestStatusLineValuesDefaults(t *testing.T) {
 	for _, tc := range []struct {
@@ -143,6 +192,7 @@ func TestStatusLineIndicatorLabels(t *testing.T) {
 	check("MA", "MACD")
 	hoverRow(t, tt, "MA")
 	click(t, tt, "指标设置")
+	click(t, tt, "样式")
 	click(t, tt, "状态行中的输入")
 	click(t, tt, "始终显示")
 	check("MA 5", "MACD")
@@ -156,6 +206,7 @@ func TestStatusLineIndicatorLabels(t *testing.T) {
 	check("MA 5", "MACD 12 26 9")
 	hoverRow(t, tt, "MA 5")
 	click(t, tt, "指标设置")
+	click(t, tt, "样式")
 	click(t, tt, "状态行中的输入")
 	click(t, tt, "始终隐藏")
 	check("MA", "MACD 12 26 9")
