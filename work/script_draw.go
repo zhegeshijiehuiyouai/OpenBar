@@ -1047,6 +1047,9 @@ func drawLabel(p *ui.Painter, lb pine.Label, x, y float32, pane bool) {
 		}
 	default: // a shape at the point, the text above it
 		sz := shapeSizes[min(max(lb.Size, 0), len(shapeSizes)-1)]
+		if lb.Style == pine.ShapeCircle {
+			sz = 2*fs + 4
+		}
 		if filled {
 			drawShape(p, lb.Style, "", x, y, sz, fill, textCol, "")
 		}
