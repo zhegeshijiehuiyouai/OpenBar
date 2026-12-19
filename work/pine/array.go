@@ -298,6 +298,22 @@ var arrOps = map[string]arrOp{
 		}
 		return (s[len(s)/2-1] + s[len(s)/2]) / 2
 	}},
+	"percentile_linear_interpolation": {params: []string{"percentage"}, gives: kFloat, run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
+		p := v[0]
+		if math.IsNaN(p) || p < 0 || p > 100 {
+			return nan
+		}
+		s := sorted(a)
+		if len(s) == 0 {
+			return nan
+		}
+		rank := p / 100 * float64(len(s)-1)
+		lo, hi := int(math.Floor(rank)), int(math.Ceil(rank))
+		if lo == hi {
+			return s[lo]
+		}
+		return s[lo] + (rank-float64(lo))*(s[hi]-s[lo])
+	}},
 	"variance": {params: []string{"biased"}, gives: kFloat, run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
 		return variance(a, nzOr(v[0], 1))
 	}},
@@ -457,6 +473,11 @@ func (c *compiler) arrayCall(name string, recv *cx, x *callX, sc *scope) (cx, er
 	}
 	if recv != nil {
 		a = append([]cx{*recv}, a...)
+	}
+	if name == "percentile_linear_interpolation" {
+		if err := need(x, a, []string{"id", "percentage"}, "percentage"); err != nil {
+			return cx{}, err
+		}
 	}
 	if !given(a[0]) || !a[0].arr && !isNaX(a[0]) {
 		return cx{}, errAt(x.t, "%s 的第一个参数要是数组", fn)

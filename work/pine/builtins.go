@@ -807,6 +807,7 @@ func init() {
 			}
 			return cx{k: kStr, s: func(m *Machine) string { return formatText(m, a[0].s(m), a[1:]) }}, nil
 		}},
+		"str.format_time": {params: []string{"time", "format", "timezone"}, compile: compileFormatTime},
 
 		"str.length": {params: []string{"string"}, pure: true, compile: func(c *compiler, a []cx, x *callX) (cx, error) {
 			if !given(a[0]) || a[0].k != kStr {
