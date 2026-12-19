@@ -195,3 +195,19 @@ plot(a.binary_search_rightmost(3))
 		checkPlot(t, m, j, w)
 	}
 }
+
+func TestArrayNegativeIndicesRemainOutOfBounds(t *testing.T) {
+	for _, version := range []int{5, 6} {
+		t.Run(fmt.Sprintf("v%d", version), func(t *testing.T) {
+			sc, err := Compile(fmt.Sprintf("//@version=%d\nindicator(\"Array boundary\")\na=array.from(10,20)\nplot(a.get(-3))", version))
+			if err != nil {
+				t.Fatal(err)
+			}
+			vm := sc.Run(nil, closes(1), nil, 0, Env{})
+			e, ok := vm.Err.(*RunError)
+			if !ok || e.Msg != lang.F("数组下标 %v 超出范围（数组有 %d 个元素）", -3.0, 2) {
+				t.Fatalf("out-of-bounds index error=%#v", vm.Err)
+			}
+		})
+	}
+}
