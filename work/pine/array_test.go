@@ -1,8 +1,12 @@
 package pine
 
 import (
+	"fmt"
+	"math"
 	"strings"
 	"testing"
+
+	"candle/lang"
 )
 
 const arrayScript = `//@version=6
@@ -73,6 +77,105 @@ func TestArrayIndexOutOfRange(t *testing.T) {
 	if m := s.Run(nil, closes(1), nil, 0, Env{}); m.Err == nil || !strings.Contains(m.Err.Error(), "超出范围") {
 		t.Fatalf("error %v", m.Err)
 	}
+}
+
+func TestArrayIndexOutOfBoundsClassification(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		index      float64
+		size       int
+		bounds     bool
+	}{
+		{"get", "a = array.new_float(2)\nplot(a.get(2))", 2, 2, true},
+		{"set", "a = array.new_float(2)\na.set(2, 7)", 2, 2, true},
+		{"negative get", "a = array.new_float(2)\nplot(a.get(-3))", -3, 2, true},
+		{"negative set", "a = array.new_float(2)\na.set(-3, 7)", -3, 2, true},
+		{"empty", "a = array.new_float()\nplot(a.get(0))", 0, 0, true},
+		{"na index", "a = array.new_float(2)\nplot(a.get(na))", math.NaN(), 2, true},
+		{"empty pop", "a = array.new_float()\nplot(a.pop())", -1, 0, true},
+		{"invalid size", "a = array.new_float(-1)\nplot(a.size())", 0, 0, false},
+		{"na array", "a = array.new_float(2)\na := na\nplot(a.get(0))", 0, 0, false},
+		{"array limit", "a = array.new_float(100001)\nplot(a.size())", 0, 0, false},
+		{"runtime error", "runtime.error(\"数组下标 2 超出范围（数组有 2 个元素）\")", 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := Compile("//@version=6\nindicator(\"x\")\n" + tc.body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m := s.Run(nil, closes(1), nil, 0, Env{})
+			e, ok := m.Err.(*RunError)
+			if !ok || e.ArrayIndexOutOfBounds != tc.bounds || e.Bar != 0 {
+				t.Fatalf("error = %#v, want bounds=%v on bar 0", m.Err, tc.bounds)
+			}
+			if tc.bounds {
+				want := lang.F("数组下标 %v 超出范围（数组有 %d 个元素）", tc.index, tc.size)
+				if e.Msg != want || e.Error() != want {
+					t.Fatalf("array error changed: %q, want %q", e.Msg, want)
+				}
+			}
+		})
+	}
+}
+
+func TestArrayNegativeIndicesKeepTheirBounds(t *testing.T) {
+	_, m := run(t, `//@version=6
+indicator("x")
+a = array.from(3, 5)
+plot(a.get(-2))
+plot(a.get(-1))
+a.set(-1, 7)
+plot(a.get(1))
+`, closes(1))
+	checkPlot(t, m, 0, 3)
+	checkPlot(t, m, 1, 5)
+	checkPlot(t, m, 2, 7)
+}
+
+func TestArrayNegativeIndicesByVersion(t *testing.T) {
+	for _, version := range []int{5, 6} {
+		for _, tc := range []struct {
+			name, body string
+			want       float64
+		}{
+			{"get", "plot(a.get(-1))", 20},
+			{"set", "a.set(-1, 30)\nplot(a.get(1))", 30},
+			{"insert", "a.insert(-1, 30)\nplot(a.get(1))", 30},
+			{"remove", "plot(a.remove(-1))", 20},
+		} {
+			t.Run(fmt.Sprintf("v%d/%s", version, tc.name), func(t *testing.T) {
+				s, err := Compile(fmt.Sprintf("//@version=%d\nindicator(\"Array boundary\")\na = array.from(10, 20)\n%s", version, tc.body))
+				if err != nil {
+					t.Fatal(err)
+				}
+				m := s.Run(nil, closes(1), nil, 0, Env{})
+				if version == 5 {
+					e, ok := m.Err.(*RunError)
+					if !ok || !e.ArrayIndexOutOfBounds || e.Msg != lang.F("数组下标 %v 超出范围（数组有 %d 个元素）", -1.0, 2) {
+						t.Fatalf("v5 negative index error = %#v", m.Err)
+					}
+					return
+				}
+				if m.Err != nil {
+					t.Fatal(m.Err)
+				}
+				checkPlot(t, m, 0, tc.want)
+			})
+		}
+	}
+}
+
+func TestArrayLastAndPopInVersion5(t *testing.T) {
+	_, m := run(t, `//@version=5
+indicator("Array tail")
+a = array.from(10, 20)
+plot(a.last())
+plot(a.pop())
+plot(a.last())
+`, closes(1))
+	checkPlot(t, m, 0, 20)
+	checkPlot(t, m, 1, 20)
+	checkPlot(t, m, 2, 10)
 }
 
 // On a sorted array, binary_search finds a value or gives -1; leftmost and

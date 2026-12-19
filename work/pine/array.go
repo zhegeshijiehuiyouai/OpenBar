@@ -103,7 +103,7 @@ func (m *Machine) index(i float64, n int, upto int) int {
 		k += n
 	}
 	if math.IsNaN(i) || k < 0 || k >= upto {
-		m.runErr("数组下标 %v 超出范围（数组有 %d 个元素）", i, n)
+		panic(&RunError{Bar: m.i, Msg: lang.F("数组下标 %v 超出范围（数组有 %d 个元素）", i, n), ArrayIndexOutOfBounds: true})
 	}
 	return k
 }
@@ -186,7 +186,7 @@ var arrOps = map[string]arrOp{
 		return nan
 	}},
 	"pop": {gives: kFloat, elem: true, run: func(m *Machine, id float64, a []float64, _ [3]float64) float64 {
-		k := m.index(-1, len(a), len(a))
+		k := m.index(float64(len(a)-1), len(a), len(a))
 		store(m, id, a[:k])
 		return a[k]
 	}},
@@ -206,7 +206,9 @@ var arrOps = map[string]arrOp{
 		return nan
 	}},
 	"first": {gives: kFloat, elem: true, run: func(m *Machine, _ float64, a []float64, _ [3]float64) float64 { return a[m.index(0, len(a), len(a))] }},
-	"last":  {gives: kFloat, elem: true, run: func(m *Machine, _ float64, a []float64, _ [3]float64) float64 { return a[m.index(-1, len(a), len(a))] }},
+	"last": {gives: kFloat, elem: true, run: func(m *Machine, _ float64, a []float64, _ [3]float64) float64 {
+		return a[m.index(float64(len(a)-1), len(a), len(a))]
+	}},
 	"indexof": {params: []string{"value"}, gives: kFloat, run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
 		return float64(slices.IndexFunc(a, func(x float64) bool { return eqNa(x, v[0]) }))
 	}},
@@ -475,6 +477,9 @@ func (c *compiler) arrayCall(name string, recv *cx, x *callX, sc *scope) (cx, er
 		}
 		h := id.f(m)
 		a := m.array(h)
+		if m.s.Version < 6 && len(op.params) > 0 && op.params[0] == "index" && v[0] < 0 {
+			panic(&RunError{Bar: m.i, Msg: lang.F("数组下标 %v 超出范围（数组有 %d 个元素）", v[0], len(a)), ArrayIndexOutOfBounds: true})
+		}
 		if m.arrs.recording {
 			switch name {
 			case "push", "concat":

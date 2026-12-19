@@ -606,12 +606,16 @@ func drawLines(cv canvas, ind *indicator, s *series) {
 			continue
 		}
 		left, right := extendsLeft(l), extendsRight(l)
-		lo, hi := min(l.X1, l.X2), max(l.X1, l.X2)
-		if hi < cv.from-1 && !right || lo > cv.to+1 && !left {
-			continue
-		}
 		x0, y0, x1, y1 := cv.x(l.X1), cv.y(l.Y1), cv.x(l.X2), cv.y(l.Y2)
 		if math.IsNaN(float64(y0)) || math.IsNaN(float64(y1)) {
+			continue
+		}
+		w := float32(min(max(l.Width, 1), 10))
+		pad := max(float32(4), w/2)
+		if l.Style == pine.LineArrowLeft || l.Style == pine.LineArrowRight || l.Style == pine.LineArrowBoth {
+			pad = 6 + 2*w
+		}
+		if !right && max(x0, x1) < r.X-pad || !left && min(x0, x1) > r.X+r.W+pad {
 			continue
 		}
 		ax0, ay0, ax1, ay1 := x0, y0, x1, y1 // where the arrows point, before the line runs on
@@ -630,7 +634,6 @@ func drawLines(cv canvas, ind *indicator, s *series) {
 				x0, y0, x1, y1 = x0+dx*t0, y0+dy*t0, x0+dx*t1, y0+dy*t1
 			}
 		}
-		w := float32(min(max(l.Width, 1), 10))
 		strokeLine(p, x0, y0, x1, y1, w, c, strokeStyle(l.Style))
 		if l.Style == pine.LineArrowLeft || l.Style == pine.LineArrowBoth {
 			arrowHead(p, ax1, ay1, ax0, ay0, w, c)
@@ -666,19 +669,19 @@ func drawBoxes(cv canvas, ind *indicator, s *series) {
 		b.Bg, b.Border = drawColorOf(ind, "boxes", b.Bg), drawColorOf(ind, "boxes", b.Border)
 		left, right := b.Extend == pine.ExtendLeft || b.Extend == pine.ExtendBoth, b.Extend == pine.ExtendRight || b.Extend == pine.ExtendBoth
 		lo, hi := min(b.Left, b.Right), max(b.Left, b.Right)
-		if hi < cv.from-1 && !right || lo > cv.to+1 && !left {
-			continue
-		}
 		x0, x1 := cv.x(lo), cv.x(hi)
-		y0, y1 := cv.y(max(b.Top, b.Bottom)), cv.y(min(b.Top, b.Bottom))
-		if math.IsNaN(float64(y0)) || math.IsNaN(float64(y1)) {
-			continue
-		}
 		if left {
 			x0 = r.X - 4
 		}
 		if right {
 			x1 = r.X + r.W + 4
+		}
+		if b.Text == "" && (x1 < r.X-4 || x0 > r.X+r.W+4) {
+			continue
+		}
+		y0, y1 := cv.y(max(b.Top, b.Bottom)), cv.y(min(b.Top, b.Bottom))
+		if math.IsNaN(float64(y0)) || math.IsNaN(float64(y1)) {
+			continue
 		}
 		box := ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
 		if bg, ok := toColor(b.Bg); ok {
@@ -717,7 +720,7 @@ func scriptText(p *ui.Painter, text string, color float64, size int) scriptLines
 }
 
 // textIn writes lines in box, aligned as the script says, padX and padY
-// in from its edges, cut off at them.
+// in from its edges.
 func textIn(p *ui.Painter, lines scriptLines, box ui.Rect, halign, valign int, padX, padY float32) {
 	y := box.Y + (box.H-lines.h)/2
 	switch valign {
@@ -726,20 +729,18 @@ func textIn(p *ui.Painter, lines scriptLines, box ui.Rect, halign, valign int, p
 	case pine.AlignBottom:
 		y = box.Y + box.H - padY - lines.h
 	}
-	p.Clip(box, 0, func() {
-		for _, sp := range lines.spans {
-			w, h := paintTextSize(p, 0, sp)
-			x := box.X + (box.W-w)/2
-			switch halign {
-			case pine.AlignLeft:
-				x = box.X + padX
-			case pine.AlignRight:
-				x = box.X + box.W - padX - w
-			}
-			p.RichText(x, y, 0, sp)
-			y += h
+	for _, sp := range lines.spans {
+		w, h := paintTextSize(p, 0, sp)
+		x := box.X + (box.W-w)/2
+		switch halign {
+		case pine.AlignLeft:
+			x = box.X + padX
+		case pine.AlignRight:
+			x = box.X + box.W - padX - w
 		}
-	})
+		p.RichText(x, y, 0, sp)
+		y += h
+	}
 }
 
 // tableMargin, tablePadX and tablePadY are the room between a table and
@@ -878,7 +879,9 @@ func drawTable(p *ui.Painter, r ui.Rect, t pine.Table, ind *indicator) {
 				p.Fill(cell, bg, 0)
 			}
 			if len(texts[i].spans) > 0 {
-				textIn(p, texts[i], cell, c.HAlign, c.VAlign, tablePadX, tablePadY)
+				p.Clip(cell, 0, func() {
+					textIn(p, texts[i], cell, c.HAlign, c.VAlign, tablePadX, tablePadY)
+				})
 			}
 			if border > 0 && last.Col1 < t.Cols-1 {
 				bh := cell.H
@@ -954,9 +957,6 @@ func drawLabels(cv canvas, ind *indicator, s *series) {
 			continue
 		}
 		lb = labelColorOf(ind, lb)
-		if lb.X < cv.from-50 || lb.X > cv.to+50 { // a wide label reaches in from past the edge
-			continue
-		}
 		x := cv.x(lb.X)
 		loc := lb.YLoc
 		if !cv.main && loc != pine.LocAbsolute {

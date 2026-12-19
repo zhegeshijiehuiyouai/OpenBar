@@ -55,6 +55,10 @@ type cell struct {
 	funding          market.Funding // the perpetual on the chart's, once in
 	fundingOf        string         // whose funding is in funding
 
+	pineHistoryFrom    int64
+	pineHistoryPages   int
+	pineHistoryStopped bool
+
 	// The drawing being drawn and the point it is at, the one selected and
 	// the point of it being dragged.
 	creating       *drawing

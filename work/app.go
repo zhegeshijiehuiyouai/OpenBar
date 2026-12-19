@@ -669,6 +669,7 @@ func (a *application) open(sym, iv string) {
 	clear(a.paneViews)
 	a.sel, a.creating = 0, nil
 	a.olderFailed = time.Time{}
+	a.resetPineHistory()
 	a.pendingFit, a.gotoAt = "", 0
 	a.view.offset = a.home()
 	beforeCompares := len(a.compares)
