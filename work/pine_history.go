@@ -108,7 +108,7 @@ func (a *application) recoverPineHistory() {
 				if network {
 					a.pineHistoryPages++
 				}
-				if ctx.Err() != nil || a.replay.active || len(a.bars) == 0 || a.bars[0].T != before {
+				if ctx.Err() != nil || a.replay.active || a.set.Chart.Type == "renko" || len(a.bars) == 0 || a.bars[0].T != before {
 					return
 				}
 				if network && (err != nil || len(got) < fullPageBars) {

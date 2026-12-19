@@ -345,7 +345,7 @@ func TestPineHistoryNetworkBudgetBelongsToCell(t *testing.T) {
 }
 
 func TestPineHistoryIgnoresStaleNetworkPage(t *testing.T) {
-	for _, mode := range []string{"generation", "oldest", "replay", "empty chart", "cancel before", "cancel after"} {
+	for _, mode := range []string{"generation", "oldest", "replay", "renko", "empty chart", "cancel before", "cancel after"} {
 		t.Run(mode, func(t *testing.T) {
 			a, ind := pineHistoryApp(t, pineHistoryScript)
 			a.atStart = true
@@ -378,6 +378,8 @@ func TestPineHistoryIgnoresStaleNetworkPage(t *testing.T) {
 				a.bars = slices.Clone(bars[900:])
 			case "replay":
 				a.replay.active, a.replay.full = true, a.bars
+			case "renko":
+				a.set.Chart.Type = "renko"
 			case "empty chart":
 				a.bars = nil
 			case "cancel after":
