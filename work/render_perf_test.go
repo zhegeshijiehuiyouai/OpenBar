@@ -122,6 +122,22 @@ func TestChartCanvasCrosshair(t *testing.T) {
 						t.Errorf("retained = %t with background %v and dragging = %t, want %t", state.active, step.background, step.dragging, step.retained)
 					}
 				}
+				// The theme's own background, light then dark: the base
+				// takes the new one, with none of the old left.
+				a.set.Chart.Background = hexColor{}
+				for _, dark := range []bool{false, true} {
+					tt.SetDark(dark)
+					tt.Frame()
+					move(2) // the direct chart lays its high mark by the legend only as it paints again
+					capture()
+					// A new theme builds the chart anew, and with it its state.
+					if state = a.renderState(); cache && !state.active {
+						t.Errorf("theme background (dark = %t) not retained", dark)
+					}
+				}
+				if frames[len(frames)-2] == frames[len(frames)-1] {
+					t.Error("switching the theme left the chart unchanged")
+				}
 				return frames
 			}
 			direct, cached := render(false), render(true)
@@ -134,6 +150,63 @@ func TestChartCanvasCrosshair(t *testing.T) {
 				t.Fatal("crosshair stayed still")
 			}
 		})
+	}
+}
+
+// The paper account's position, its TP and SL and an order waiting paint the
+// same retained as drawn directly: still, while the TP is dragged, which
+// draws directly, and once it is let go at its new price.
+func TestChartCanvasPaperTrades(t *testing.T) {
+	render := func(cache bool) [][32]byte {
+		testChartCanvas = cache
+		defer func() { testChartCanvas = false }()
+		a := renderFixture()
+		a.set.Drawings[a.symbol] = nil // with drawings the chart keeps paper trades out of the layer
+		last := a.bars[len(a.bars)-1].C
+		acct := &a.set.Paper.Acct
+		*acct = newPaperAccount(1e7, 1)
+		acct.Symbol = a.symbol
+		acct.market(1, 0.5, last, a.bars[len(a.bars)-40].T)
+		pos := &acct.Positions[0]
+		pos.SL, pos.TP = last*0.995, last*1.005
+		acct.place(orderLimit, 1, 0.1, last*0.997, last, a.bars[len(a.bars)-20].T)
+		a.set.Paper.On = true
+
+		tt := newTester(a, false)
+		defer tt.Close()
+		tt.SetScale(2)
+		r := a.chartEl.Bounds()
+		tt.MoveTo(ui.Point{X: r.X + r.W/3, Y: r.Y + r.H/2})
+		tt.Frame()
+		tt.Frame()
+		var frames [][32]byte
+		step := func(retained bool) {
+			t.Helper()
+			a.chartEl.Repaint()
+			tt.Frame()
+			frames = append(frames, sha256.Sum256(tt.Image().Pix))
+			if state := a.renderState(); cache && state.active != retained {
+				t.Errorf("frame %d: retained = %t, want %t", len(frames)-1, state.active, retained)
+			}
+		}
+		step(true)
+		a.drag, a.grab = dragPaper, paperGrab{id: pos.ID, part: partTP, price: last * 1.008}
+		step(false)
+		a.drag, a.grab = dragNone, paperGrab{}
+		acct.setStop(pos.ID, false, last*1.008, last)
+		a.publishUI()
+		step(true)
+		shot(t, tt, fmt.Sprintf("paper-retained-%t", cache))
+		if frames[0] == frames[2] {
+			t.Error("moving the TP left the chart unchanged")
+		}
+		return frames
+	}
+	direct, cached := render(false), render(true)
+	for i := range direct {
+		if direct[i] != cached[i] {
+			t.Fatalf("frame %d differs between direct and retained rendering", i)
+		}
 	}
 }
 

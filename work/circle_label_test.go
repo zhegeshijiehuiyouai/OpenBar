@@ -3,9 +3,15 @@ package main
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"math"
 	"path/filepath"
 	"testing"
+
+	mygostyle "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"candle/pine"
 )
 
 const circleLabelScript = `//@version=6
@@ -99,5 +105,36 @@ func TestScriptCircleLabelSize(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A circle left of the chart is culled only once no part of it reaches in:
+// size.huge is 44 across, so one centred 18 left of the edge shows 4.
+func TestScriptCircleLabelReachesIntoChart(t *testing.T) {
+	a := testApp()
+	sc, err := pine.Compile(`//@version=5
+indicator("Edge circle", overlay=true)
+if barstate.islast
+    label.new(bar_index, 50, "", style=label.style_circle, color=color.rgb(255,0,0), size=size.huge)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := sc.Run(nil, a.bars, nil, 0, pine.Env{})
+	if vm.Err != nil {
+		t.Fatal(vm.Err)
+	}
+	tt := ui.NewTester(func() {
+		ui.Box().Style(mygostyle.Width(100), mygostyle.Height(100)).Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Clip(r, 0, func() {
+				cv := canvas{p: p, r: r, main: true, x: func(int) float32 { return r.X - 18 }, y: func(v float64) float32 { return r.Y + float32(v) }}
+				drawLabels(cv, &indicator{}, &series{vm: vm})
+			})
+		})
+	}, 100, 100)
+	defer tt.Close()
+	tt.Frame()
+	if findColor(tt.Image(), 0, 45, 3, 55, color.RGBA{255, 0, 0, 255}) < 0 {
+		t.Fatal("circle was culled while it still reached into the chart")
 	}
 }

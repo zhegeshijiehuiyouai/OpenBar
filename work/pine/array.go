@@ -115,11 +115,12 @@ func (m *Machine) index(i float64, n int, upto int) int {
 // arrOp is a function on an array: what it is given after the array, and
 // what it does with the array and those values.
 type arrOp struct {
-	params []string
-	gives  vkind // kFloat a value, kVoid nothing
-	newArr bool  // the value is an array's id, of what the array holds
-	elem   bool  // the value is one of its elements
-	run    func(m *Machine, id float64, a []float64, v [3]float64) float64
+	params   []string
+	required int   // how many of params a call must give
+	gives    vkind // kFloat a value, kVoid nothing
+	newArr   bool  // the value is an array's id, of what the array holds
+	elem     bool  // the value is one of its elements
+	run      func(m *Machine, id float64, a []float64, v [3]float64) float64
 }
 
 func store(m *Machine, id float64, a []float64) {
@@ -143,6 +144,43 @@ func sorted(a []float64) []float64 {
 	s := numbers(a)
 	slices.Sort(s)
 	return s
+}
+
+// percentileLinear is TradingView's percentile p of a by linear
+// interpolation, as PyneCore measured it: the 1-based rank n·p/100 + 0.5
+// of a sorted with its na last, held to the ends. A rank between two
+// values is na where a holds any na; an empty a or na p is na.
+func percentileLinear(a []float64, p float64) float64 {
+	n := len(a)
+	if n == 0 || math.IsNaN(p) {
+		return nan
+	}
+	s := sorted(a)
+	pos := float64(n)*p/100 + 0.5
+	if r := math.Round(pos); math.Abs(pos-r) < 1e-9 {
+		pos = r
+	}
+	switch {
+	case pos <= 1:
+		if len(s) == 0 {
+			return nan
+		}
+		return s[0]
+	case pos >= float64(n):
+		if len(s) < n {
+			return nan
+		}
+		return s[n-1]
+	}
+	lo := int(pos)
+	frac := pos - float64(lo)
+	switch {
+	case frac == 0 && lo <= len(s):
+		return s[lo-1]
+	case frac == 0 || len(s) < n:
+		return nan
+	}
+	return s[lo-1]*(1-frac) + s[lo]*frac
 }
 
 func variance(a []float64, biased float64) float64 {
@@ -302,21 +340,12 @@ var arrOps = map[string]arrOp{
 		}
 		return (s[len(s)/2-1] + s[len(s)/2]) / 2
 	}},
-	"percentile_linear_interpolation": {params: []string{"percentage"}, gives: kFloat, run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
+	"percentile_linear_interpolation": {params: []string{"percentage"}, required: 1, gives: kFloat, run: func(m *Machine, _ float64, a []float64, v [3]float64) float64 {
 		p := v[0]
-		if math.IsNaN(p) || p < 0 || p > 100 {
-			return nan
+		if p < 0 || p > 100 {
+			m.runErr("%s 的 percentage 要在 0 到 100 之间，这里是 %v", "array.percentile_linear_interpolation", p)
 		}
-		s := sorted(a)
-		if len(s) == 0 {
-			return nan
-		}
-		rank := p / 100 * float64(len(s)-1)
-		lo, hi := int(math.Floor(rank)), int(math.Ceil(rank))
-		if lo == hi {
-			return s[lo]
-		}
-		return s[lo] + (rank-float64(lo))*(s[hi]-s[lo])
+		return percentileLinear(a, p)
 	}},
 	"variance": {params: []string{"biased"}, gives: kFloat, run: func(_ *Machine, _ float64, a []float64, v [3]float64) float64 {
 		return variance(a, nzOr(v[0], 1))
@@ -478,10 +507,8 @@ func (c *compiler) arrayCall(name string, recv *cx, x *callX, sc *scope) (cx, er
 	if recv != nil {
 		a = append([]cx{*recv}, a...)
 	}
-	if name == "percentile_linear_interpolation" {
-		if err := need(x, a, []string{"id", "percentage"}, "percentage"); err != nil {
-			return cx{}, err
-		}
+	if err := need(x, a[1:], op.params, op.params[:op.required]...); err != nil {
+		return cx{}, err
 	}
 	if !given(a[0]) || !a[0].arr && !isNaX(a[0]) {
 		return cx{}, errAt(x.t, "%s 的第一个参数要是数组", fn)

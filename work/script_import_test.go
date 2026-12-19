@@ -9,6 +9,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
+
+	"candle/lang"
 )
 
 const gistScript = `//@version=6
@@ -69,6 +73,75 @@ func TestImportScriptFromGist(t *testing.T) {
 	if a.ed != nil || findInd(a, "pine:RSI 交叉") == nil {
 		t.Fatalf("not on the chart: %+v", a.indicators)
 	}
+}
+
+// A script taken from a link and saved lands in 我的脚本 under its file
+// name, named after its title; taken again it is saved beside it as "… 2",
+// with the title it shares as that row's second line.
+func TestImportedScriptInMyScriptsList(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(gistScript)) }))
+	defer srv.Close()
+
+	a, _ := customApp(t)
+	a.scripts.lookup = publicLookup
+	posts := make(chan func(), 16)
+	a.post = func(fn func()) { posts <- fn }
+	var wg sync.WaitGroup
+	a.spawn = func(fn func()) { wg.Go(fn) }
+	defer wg.Wait()
+
+	a.indList, a.indPage = true, indPageMine
+	tt := newTester(a, true)
+	for range 2 {
+		click(t, tt, "从 URL / Gist 导入…")
+		click(t, tt, "脚本链接")
+		tt.Type(srv.URL + "/rsi.pine")
+		tt.Frame()
+		click(t, tt, "获取脚本")
+		drainPosts(t, posts, func() bool { return a.ed != nil })
+		tt.Frame()
+		click(t, tt, "保存并加到图上")
+		if a.ed != nil {
+			t.Fatalf("editor still open: %q", a.ed.err)
+		}
+		if !a.indList {
+			click(t, tt, "指标")
+		}
+		click(t, tt, lang.T(indPageMine))
+		tt.Frame()
+		tt.Frame()
+	}
+
+	if !tt.HasText(lang.T("脚本名称")) {
+		t.Fatalf("我的脚本 lost its 脚本名称 column: %v", tt.Texts())
+	}
+	first := findBounds(t, tt, lang.F("添加 %s", "RSI 交叉"))
+	second := findBounds(t, tt, lang.F("添加 %s", "RSI 交叉 2"))
+	name := findBounds(t, tt, "RSI 交叉 2")
+	var titles []ui.Rect // where the text RSI 交叉 shows
+	for _, n := range tt.AccessAll() {
+		if n.Name == "RSI 交叉" {
+			titles = append(titles, n.Bounds)
+		}
+	}
+	under := func(row ui.Rect) bool {
+		for _, b := range titles {
+			if containsBounds(row, b) && b.Y >= name.Y+name.H-1 {
+				return true
+			}
+		}
+		return false
+	}
+	if !under(second) {
+		t.Fatalf("row %v has no title line under its file name %v: %v", second, name, titles)
+	}
+	if under(first) {
+		t.Fatalf("row %v repeats its title under a file name that is the title: %v", first, titles)
+	}
+	if !tt.HasText("从 URL / Gist 导入…") {
+		t.Fatal("我的脚本 lost its 从 URL / Gist 导入… button")
+	}
+	shot(t, tt, "my-scripts-imported")
 }
 
 // Links that are not http or https, point into this machine's network, or

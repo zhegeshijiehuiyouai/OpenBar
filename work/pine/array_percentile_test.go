@@ -1,6 +1,7 @@
 package pine
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -11,16 +12,20 @@ func TestArrayPercentileLinearInterpolation(t *testing.T) {
 		name, values, percentage string
 		want                     float64
 	}{
+		// TradingView's 1-based rank n*p/100 + 0.5, as PyneCore measured it.
 		{"minimum", "30.0, 10.0, 20.0", "0", 10},
 		{"maximum", "30.0, 10.0, 20.0", "100", 30},
 		{"median", "30.0, 10.0, 20.0", "50", 20},
-		{"lower quartile", "30.0, 10.0, 20.0", "25", 15},
-		{"upper quartile", "30.0, 10.0, 20.0", "75", 25},
-		{"fraction", "10.0, 20.0", "12.5", 11.25},
-		{"negative values", "-10.0, -30.0", "25", -25},
-		{"integer array", "30, 10, 20", "25", 15},
+		{"lower quartile", "30.0, 10.0, 20.0", "25", 12.5},
+		{"upper quartile", "30.0, 10.0, 20.0", "75", 27.5},
+		{"below the first rank", "10.0, 20.0", "12.5", 10},
+		{"even median", "10.0, 20.0, 30.0, 40.0", "50", 25},
+		{"negative values", "-10.0, -30.0", "50", -20},
+		{"integer array", "30, 10, 20", "25", 12.5},
 		{"single value", "7.0", "25", 7},
-		{"ignore na", "30.0, float(na), 10.0", "25", 15},
+		{"na between ranks", "30.0, float(na), 10.0", "25", nan},
+		{"na sorts last", "30.0, float(na), 10.0", "50", 30},
+		{"na at the top", "30.0, float(na), 10.0", "100", nan},
 		{"all na", "float(na)", "50", nan},
 		{"na percentage", "10.0, 20.0", "na", nan},
 	} {
@@ -44,7 +49,7 @@ plot(a.get(2))
 empty = array.new<float>()
 plot(empty.percentile_linear_interpolation(50))
 `, closes(1))
-	checkPlot(t, m, 0, 15)
+	checkPlot(t, m, 0, 12.5)
 	checkPlot(t, m, 1, 30)
 	checkPlot(t, m, 2, 10)
 	checkPlot(t, m, 3, 20)
@@ -70,4 +75,19 @@ if a.size() > 5
 plot(a.percentile_linear_interpolation(25))
 plot(a.percentile_linear_interpolation(75))
 `)
+}
+
+// A percentage outside 0 to 100 stops the script, as on TradingView.
+func TestArrayPercentileOutOfRange(t *testing.T) {
+	for _, p := range []string{"-1", "100.5"} {
+		s, err := Compile("//@version=6\nindicator(\"percentile\")\na = array.from(10.0, 20.0)\nplot(a.percentile_linear_interpolation(" + p + "))\n")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := s.Run(nil, closes(1, 2), nil, 0, testEnv)
+		var re *RunError
+		if !errors.As(m.Err, &re) || re.Bar != 0 {
+			t.Fatalf("percentage %s: error = %v, want a run error on bar 0", p, m.Err)
+		}
+	}
 }

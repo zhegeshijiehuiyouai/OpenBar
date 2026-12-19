@@ -1218,6 +1218,18 @@ var en = map[string]string{
 	"OpenBar 的 timestamp 不支持时区参数":      "OpenBar's timestamp does not support a time zone argument",
 	"%s 要一段文字":                         "%s takes text",
 
+	// str.format's number placeholders.
+	"str.format 的 {%d,number} 要一个数字，这里给的是文字": "str.format's {%d,number} needs a number, but was given text",
+	"str.format 写不了数字格式 %q":                  "str.format can't write the number pattern %q",
+
+	// str.format_time and array percentiles.
+	"str.format_time 认不出时区 %q":             "str.format_time doesn't know the time zone %q",
+	"str.format_time 的时间 %v 超出了能写的范围":      "str.format_time can't write the time %v: it is out of range",
+	"str.format_time 不支持时区全名 %q，请用 z 或 Z":  "str.format_time doesn't support full time zone names (%q): use z or Z",
+	"str.format_time 不支持格式符 %q":            "str.format_time doesn't support the format letter %q",
+	"str.format_time 的格式 %q 里有引号没配对":       "str.format_time's format %q has an unmatched quote",
+	"%s 的 percentage 要在 0 到 100 之间，这里是 %v": "%s's percentage must be from 0 to 100, not %v",
+
 	// Exchanges.
 	"%s 永续": "%s perpetual",
 
@@ -1228,6 +1240,7 @@ var en = map[string]string{
 	"个人":      "Personal",
 	"内置":      "Built-in",
 	"名称":      "Name",
+	"脚本名称":    "Script name",
 	"说明":      "Description",
 	"%s 说明":   "%s: description",
 	"分类":      "Category",

@@ -8,6 +8,9 @@ import (
 	"time"
 )
 
+// compileFormatTime is str.format_time(time, format, timezone): time, in
+// the exchange's zone where timezone is not given or empty, written by a
+// Java SimpleDateFormat pattern, as TradingView writes it.
 func compileFormatTime(c *compiler, a []cx, x *callX) (cx, error) {
 	params := []string{"time", "format", "timezone"}
 	if err := need(x, a, params, "time"); err != nil {
@@ -26,84 +29,75 @@ func compileFormatTime(c *compiler, a []cx, x *callX) (cx, error) {
 		}
 		loc := m.env.Loc
 		if given(a[2]) {
-			zone := a[2].s(m)
-			var err error
-			loc, err = formatTimeLocation(zone)
-			if err != nil {
-				panic(&RunError{Bar: m.i, Msg: "str.format_time: " + err.Error()})
+			if zone := a[2].s(m); zone != "" {
+				var ok bool
+				if loc, ok = formatTimeLocation(zone); !ok {
+					m.runErr("str.format_time 认不出时区 %q", zone)
+				}
 			}
 		}
-		// Pine formats na timestamps as the Unix epoch.
-		if math.IsNaN(value) {
+		if math.IsNaN(value) { // na is the Unix epoch, as on TradingView
 			value = 0
 		}
 		if math.IsInf(value, 0) || value < -0x1p63 || value >= 0x1p63 {
-			panic(&RunError{Bar: m.i, Msg: "str.format_time: time is outside the supported millisecond range"})
+			m.runErr("str.format_time 的时间 %v 超出了能写的范围", value)
 		}
-		text, err := formatTimeText(time.UnixMilli(int64(value)).In(loc), pattern)
-		if err != nil {
-			panic(&RunError{Bar: m.i, Msg: "str.format_time: " + err.Error()})
-		}
-		return text
+		return formatTimeText(m, time.UnixMilli(int64(value)).In(loc), pattern)
 	}}, nil
 }
 
-func formatTimeLocation(zone string) (*time.Location, error) {
+// formatTimeLocation is the zone of an IANA name or of UTC/GMT and an
+// offset: H, HH, H:mm, HH:mm or HHmm after its sign. A zone of an offset
+// alone is named as Java names it, GMT+05:30, and one of no offset GMT.
+func formatTimeLocation(zone string) (*time.Location, bool) {
 	if zone == "UTC" || zone == "GMT" {
-		return time.FixedZone(zone, 0), nil
+		return time.FixedZone("GMT", 0), true
 	}
-	if strings.HasPrefix(zone, "UTC+") || strings.HasPrefix(zone, "UTC-") || strings.HasPrefix(zone, "GMT+") || strings.HasPrefix(zone, "GMT-") {
-		offset := zone[3:]
-		invalid := func() (*time.Location, error) {
-			return nil, fmt.Errorf("invalid timezone %q: expected UTC/GMT followed by + or - and H, HH, H:mm, HH:mm or HHmm", zone)
-		}
-		if len(offset) < 2 {
-			return invalid()
-		}
-		digits := offset[1:]
-		var hours, minutes string
-		if h, m, ok := strings.Cut(digits, ":"); ok {
-			if len(h) < 1 || len(h) > 2 || len(m) != 2 {
-				return invalid()
-			}
-			hours, minutes = h, m
-		} else {
-			switch len(digits) {
-			case 1, 2:
-				hours, minutes = digits, "00"
-			case 4:
-				hours, minutes = digits[:2], digits[2:]
-			default:
-				return invalid()
-			}
-		}
-		for _, ch := range hours + minutes {
-			if ch < '0' || ch > '9' {
-				return invalid()
-			}
-		}
-		h, _ := strconv.Atoi(hours)
-		mi, _ := strconv.Atoi(minutes)
-		if h > 23 || mi > 59 {
-			return invalid()
-		}
-		seconds := (h*60 + mi) * 60
-		if offset[0] == '-' {
-			seconds = -seconds
-		}
-		return time.FixedZone(zone, seconds), nil
+	if offset, ok := strings.CutPrefix(zone, "UTC"); ok && offset != "" {
+		return offsetZone(offset)
 	}
-	if zone == "" || zone == "Local" {
-		return nil, fmt.Errorf("invalid timezone %q: expected an IANA identifier or UTC/GMT offset", zone)
+	if offset, ok := strings.CutPrefix(zone, "GMT"); ok && (strings.HasPrefix(offset, "+") || strings.HasPrefix(offset, "-")) {
+		return offsetZone(offset)
+	}
+	if zone == "Local" { // the machine's zone: a script's text would differ by who runs it
+		return nil, false
 	}
 	loc, err := time.LoadLocation(zone)
-	if err != nil {
-		return nil, fmt.Errorf("invalid timezone %q: %w", zone, err)
-	}
-	return loc, nil
+	return loc, err == nil
 }
 
-func formatTimeText(at time.Time, pattern string) (string, error) {
+// offsetZone is the zone of offset, a sign and H, HH, H:mm, HH:mm or HHmm.
+func offsetZone(offset string) (*time.Location, bool) {
+	if len(offset) < 2 || offset[0] != '+' && offset[0] != '-' {
+		return nil, false
+	}
+	hours, minutes, colon := strings.Cut(offset[1:], ":")
+	switch {
+	case colon && len(minutes) != 2, len(hours) > 2 && (colon || len(hours) != 4):
+		return nil, false
+	case len(hours) == 4:
+		hours, minutes = hours[:2], hours[2:]
+	case !colon:
+		minutes = "00"
+	}
+	h, errH := strconv.ParseUint(hours, 10, 8)
+	mi, errM := strconv.ParseUint(minutes, 10, 8)
+	if errH != nil || errM != nil || hours == "" || h > 23 || mi > 59 {
+		return nil, false
+	}
+	seconds := int(h*3600 + mi*60)
+	if seconds == 0 {
+		return time.FixedZone("GMT", 0), true
+	}
+	if offset[0] == '-' {
+		seconds = -seconds
+	}
+	return time.FixedZone(fmt.Sprintf("GMT%c%02d:%02d", offset[0], h, mi), seconds), true
+}
+
+// formatTimeText is at written by pattern: a run of one letter is a field,
+// text in quotes and what is no letter is as it is.
+func formatTimeText(m *Machine, at time.Time, pattern string) string {
 	var out strings.Builder
 	quoted := false
 	for i := 0; i < len(pattern); {
@@ -153,10 +147,15 @@ func formatTimeText(at time.Time, pattern string) (string, error) {
 				name = name[:3]
 			}
 			out.WriteString(name)
-		case 'w':
-			_, number = at.ISOWeek()
-		case 'W':
-			number = (at.Day()-1)/7 + 1
+		case 'w': // the US week: from Sunday, the one of 1 January the first, in late December too
+			number = 1
+			if wd := int(at.Weekday()); at.Month() != time.December || at.Day()+6-wd <= 31 {
+				jan1 := int(time.Date(at.Year(), 1, 1, 0, 0, 0, 0, at.Location()).Weekday())
+				number = (at.YearDay()-1+jan1)/7 + 1
+			}
+		case 'W': // weeks from Sunday, the one of the 1st the first
+			first := int(time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, at.Location()).Weekday())
+			number = (at.Day()-1+first)/7 + 1
 		case 'a':
 			if at.Hour() < 12 {
 				out.WriteString("AM")
@@ -177,12 +176,15 @@ func formatTimeText(at time.Time, pattern string) (string, error) {
 			out.WriteString(at.Format("-0700"))
 		case 'z':
 			if width >= 4 {
-				return "", fmt.Errorf("unsupported format token %q: long timezone names are not supported; use z or Z", pattern[i:end])
+				m.runErr("str.format_time 不支持时区全名 %q，请用 z 或 Z", pattern[i:end])
 			}
 			name, _ := at.Zone()
+			if strings.HasPrefix(name, "+") || strings.HasPrefix(name, "-") { // Etc/GMT-3's +03
+				name = "GMT" + at.Format("-07:00")
+			}
 			out.WriteString(name)
 		default:
-			return "", fmt.Errorf("unsupported format token %q", pattern[i:end])
+			m.runErr("str.format_time 不支持格式符 %q", pattern[i:end])
 		}
 		if number >= 0 {
 			text := strconv.Itoa(number)
@@ -194,7 +196,7 @@ func formatTimeText(at time.Time, pattern string) (string, error) {
 		i = end
 	}
 	if quoted {
-		return "", fmt.Errorf("invalid format: unterminated quoted literal")
+		m.runErr("str.format_time 的格式 %q 里有引号没配对", pattern)
 	}
-	return out.String(), nil
+	return out.String()
 }

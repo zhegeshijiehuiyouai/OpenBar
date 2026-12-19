@@ -1,7 +1,6 @@
 package pine
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -10,33 +9,38 @@ import (
 // The number patterns str.format's {0,number,…} and str.tostring's format
 // take, as Java's DecimalFormat: 0 a digit always shown, # one shown when
 // there is one, . the decimal point, , the grouping, % times 100 and ‰
-// times 1000 with their sign, other characters as they are. Unlike Java, a
-// number under 1 keeps its 0 before the point, as TradingView shows it.
+// times 1000 with their sign, text in '…' as it is, and after a ; the
+// prefix and suffix negative numbers take instead of a minus. Unlike Java,
+// a number under 1 keeps its 0 before the point, as TradingView shows it.
 
 // messageStyles are the named styles of str.format's number placeholders.
 var messageStyles = map[string]string{"": "#,##0.###", "integer": "#,##0", "percent": "#,##0%", "currency": "$#,##0.00"}
 
-// patternText is v written by pattern.
+// patternText is v written by pattern, or pattern itself where it is no
+// pattern decimalText takes.
 func patternText(v float64, pattern string) string {
-	positive, _, _ := strings.Cut(pattern, ";")
-	text, err := decimalText(v, positive)
-	if err != nil {
-		return positive
+	if text, ok := decimalText(v, pattern); ok {
+		return text
 	}
-	return text
+	return pattern
 }
 
-func decimalText(v float64, pattern string) (string, error) {
-	invalid := func() (string, error) {
-		return "", fmt.Errorf("unsupported number pattern %q", pattern)
-	}
+// subpattern is one side of a number pattern, its quotes undone.
+type subpattern struct {
+	prefix, body, suffix string
+	multiplier           float64
+}
+
+// parseSubpattern reads p up to its first unquoted ;, giving what follows
+// it as negative. ok is false where p is no pattern.
+func parseSubpattern(p string) (sp subpattern, negative string, hasNegative, ok bool) {
 	var prefix, body, suffix strings.Builder
 	quoted, started, ended := false, false, false
-	multiplier := 1.0
-	for i := 0; i < len(pattern); i++ {
-		ch := pattern[i]
+	sp.multiplier = 1
+	for i := 0; i < len(p); i++ {
+		ch := p[i]
 		if ch == '\'' {
-			if i+1 < len(pattern) && pattern[i+1] == '\'' {
+			if i+1 < len(p) && p[i+1] == '\'' {
 				i++
 			} else {
 				quoted = !quoted
@@ -44,23 +48,25 @@ func decimalText(v float64, pattern string) (string, error) {
 			}
 		} else if !quoted {
 			switch {
-			case strings.ContainsRune("#0.,", rune(ch)):
+			case strings.IndexByte("#0.,", ch) >= 0:
 				if ended {
-					return invalid()
+					return sp, "", false, false
 				}
 				started = true
 				body.WriteByte(ch)
 				continue
-			case ch == '%' || strings.HasPrefix(pattern[i:], "‰"):
-				if multiplier != 1 {
-					return invalid()
+			case ch == '%' || strings.HasPrefix(p[i:], "‰"):
+				if sp.multiplier != 1 {
+					return sp, "", false, false
 				}
-				multiplier = 100
+				sp.multiplier = 100
 				if ch != '%' {
-					multiplier = 1000
+					sp.multiplier = 1000
 				}
 			case ch == ';':
-				return invalid()
+				negative, hasNegative = p[i+1:], true
+				i = len(p)
+				continue
 			}
 		}
 		if started {
@@ -70,12 +76,28 @@ func decimalText(v float64, pattern string) (string, error) {
 			prefix.WriteByte(ch)
 		}
 	}
-	if quoted || !started {
-		return invalid()
+	sp.prefix, sp.body, sp.suffix = prefix.String(), body.String(), suffix.String()
+	return sp, negative, hasNegative, !quoted
+}
+
+// decimalText is v written by pattern; ok is false where pattern is not
+// one OpenBar can write (an exponent, a misplaced 0 or #, two points).
+func decimalText(v float64, pattern string) (text string, ok bool) {
+	pos, negative, hasNegative, ok := parseSubpattern(pattern)
+	if !ok || pos.body == "" {
+		return "", false
 	}
-	whole, fraction, decimal := strings.Cut(body.String(), ".")
+	negPrefix, negSuffix := "-"+pos.prefix, pos.suffix
+	if hasNegative {
+		neg, _, again, ok := parseSubpattern(negative)
+		if !ok || again {
+			return "", false
+		}
+		negPrefix, negSuffix = neg.prefix, neg.suffix
+	}
+	whole, fraction, decimal := strings.Cut(pos.body, ".")
 	if strings.ContainsAny(fraction, ".,") || strings.HasSuffix(whole, ",") || strings.Contains(whole, ",,") {
-		return invalid()
+		return "", false
 	}
 	group := 0
 	if i := strings.LastIndexByte(whole, ','); i >= 0 {
@@ -83,21 +105,17 @@ func decimalText(v float64, pattern string) (string, error) {
 	}
 	whole = strings.ReplaceAll(whole, ",", "")
 	if whole == "" && fraction == "" {
-		return invalid()
+		return "", false
 	}
 	minInt, minFrac := strings.Count(whole, "0"), strings.Count(fraction, "0")
 	if strings.Contains(strings.TrimLeft(whole, "#"), "#") || strings.Contains(strings.TrimLeft(fraction, "0"), "0") || len(fraction) > 100 || minInt > 100 {
-		return invalid()
+		return "", false
 	}
-	if math.IsNaN(v) {
-		return "NaN", nil
+	v *= pos.multiplier
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return numText(v), true
 	}
-	v *= multiplier
-	if math.IsInf(v, 0) {
-		return invalid()
-	}
-	maxFrac := len(fraction)
-	digits := strconv.FormatFloat(math.Abs(v), 'f', maxFrac, 64)
+	digits := strconv.FormatFloat(math.Abs(v), 'f', len(fraction), 64)
 	intPart, fracPart, _ := strings.Cut(digits, ".")
 	for len(fracPart) > minFrac && strings.HasSuffix(fracPart, "0") {
 		fracPart = fracPart[:len(fracPart)-1]
@@ -115,14 +133,14 @@ func decimalText(v float64, pattern string) (string, error) {
 		}
 		intPart = b.String()
 	}
-	text := prefix.String() + intPart
+	text = intPart
 	if fracPart != "" || decimal && fraction == "" {
 		text += "." + fracPart
 	}
 	if v < 0 && strings.Trim(intPart+fracPart, "0,") != "" { // rounded to nothing: no minus
-		text = "-" + text
+		return negPrefix + text + negSuffix, true
 	}
-	return text + suffix.String(), nil
+	return pos.prefix + text + pos.suffix, true
 }
 
 // formatNumber is str.tostring's v in format: a pattern, or one of the

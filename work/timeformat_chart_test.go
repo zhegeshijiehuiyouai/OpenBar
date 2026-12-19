@@ -67,7 +67,7 @@ func TestCustomFormatTimeChart(t *testing.T) {
 					}
 					boxes := s.vm.Boxes()
 					lastClose := a.bars[len(a.bars)-1].C
-					if len(boxes) != 1 || boxes[0].Top != lastClose+25 || boxes[0].Bottom != lastClose+15 {
+					if len(boxes) != 1 || boxes[0].Top != lastClose+27.5 || boxes[0].Bottom != lastClose+12.5 {
 						t.Fatalf("percentile projection box = %+v", boxes)
 					}
 					if strings.Contains(strings.Join(tt.Texts(), "\n"), "str.format_time") {

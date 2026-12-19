@@ -73,7 +73,10 @@ func TestFormatTimeLabels(t *testing.T) {
 		{"named reordered", `timezone = "UTC+8", format = "dd.MM.yyyy HH:mm", time = 0`, "01.01.1970 08:00"},
 		{"format only", `0, "MM/dd/yyyy"`, "01/01/1970"},
 		{"zero GMT", `0, "yyyy-MM-dd HH:mm Z z", "GMT"`, "1970-01-01 00:00 +0000 GMT"},
-		{"UTC positive hour", `0, "HH:mm Z z", "UTC+8"`, "08:00 +0800 UTC+8"},
+		{"UTC positive hour", `0, "HH:mm Z z", "UTC+8"`, "08:00 +0800 GMT+08:00"},
+		{"UTC is Java's GMT", `0, "z", "UTC"`, "GMT"},
+		{"IANA offset name", `0, "z", "Asia/Kathmandu"`, "GMT+05:30"},
+		{"empty zone is the exchange's", `0, "HH:mm z", ""`, "00:00 UTC"},
 		{"GMT negative minutes", `0, "yyyy-MM-dd HH:mm Z", "GMT-03:30"`, "1969-12-31 20:30 -0330"},
 		{"UTC compact minutes", `0, "HH:mm Z", "UTC+0530"`, "05:30 +0530"},
 		{"UTC negative compact", `0, "yyyy-MM-dd HH:mm Z", "UTC-0330"`, "1969-12-31 20:30 -0330"},
@@ -116,6 +119,11 @@ func TestFormatTimeCalendarTokens(t *testing.T) {
 		},
 		{"year end", "yyyy-MM-dd DDD EEEE", "2024-12-31 366 Tuesday", time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC)},
 		{"single digits", "d dd D DD DDD m mm s ss", "1 01 1 01 001 5 05 6 06", time.Date(2024, 1, 1, 0, 5, 6, 0, time.UTC)},
+		// Java's US weeks start on Sunday: TradingView's w is not the ISO week.
+		{"first Sunday", "EEE w W", "Sun 2 2", time.Date(2024, 1, 7, 0, 0, 0, 0, time.UTC)},
+		{"week of 1 January in December", "w", "1", time.Date(2024, 12, 29, 0, 0, 0, 0, time.UTC)},
+		{"Sunday 1 January", "w W", "1 1", time.Date(2023, 1, 1, 0, 0, 0, 0, time.UTC)},
+		{"sixth week of a month", "W", "6", time.Date(2024, 3, 31, 0, 0, 0, 0, time.UTC)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			src := fmt.Sprintf("//@version=6\nindicator(\"calendar\")\ntext = str.format_time(%d, %s, \"UTC\")\nlabel.new(bar_index, high, text)\nlog.info(text)\n", tt.at.UnixMilli(), strconv.Quote(tt.format))
@@ -166,7 +174,7 @@ text = str.format_time(time, fmt, zone)
 label.new(bar_index, high, text)
 log.info(text)
 `, closes(1, 2, 3))
-	checkFormatTimeOutput(t, m, "1969-12-31 20:30", "09:00 UTC+8", "1969-12-31 22:30")
+	checkFormatTimeOutput(t, m, "1969-12-31 20:30", "09:00 GMT+08:00", "1969-12-31 22:30")
 }
 
 func TestFormatTimeInputRerun(t *testing.T) {
@@ -220,21 +228,21 @@ func TestFormatTimeCompileErrors(t *testing.T) {
 
 func TestFormatTimeRunErrors(t *testing.T) {
 	for _, tt := range []struct{ args, message string }{
-		{`0, "yyyy-MM-dd'T", "UTC"`, "unterminated quoted literal"},
-		{`0, "yyyy Q", "UTC"`, "unsupported format token"},
-		{`0, "yyyy X", "UTC"`, "unsupported format token"},
-		{`0, "zzzz", "UTC"`, "long timezone names"},
-		{`math.pow(10, 30), "yyyy", "UTC"`, "millisecond range"},
-		{`-math.pow(10, 30), "yyyy", "UTC"`, "millisecond range"},
-		{`math.exp(1000), "yyyy", "UTC"`, "millisecond range"},
+		{`0, "yyyy-MM-dd'T", "UTC"`, `"yyyy-MM-dd'T"`},
+		{`0, "yyyy Q", "UTC"`, `"Q"`},
+		{`0, "yyyy X", "UTC"`, `"X"`},
+		{`0, "zzzz", "UTC"`, `"zzzz"`},
+		{`math.pow(10, 30), "yyyy", "UTC"`, "1e+30"},
+		{`-math.pow(10, 30), "yyyy", "UTC"`, "-1e+30"},
+		{`math.exp(1000), "yyyy", "UTC"`, "+Inf"},
 	} {
 		t.Run(tt.args, func(t *testing.T) {
 			checkFormatTimeRunError(t, tt.args, tt.message)
 		})
 	}
-	for _, zone := range []string{"", "Local", "Mars/Olympus", "UTC+", "UTC++8", "GMT+24", "GMT-03:60", "UTC+053", "UTC+5:3", "UTC+01:00:00", "UTC+aa", "UTC+ 8", "UTC+2360"} {
+	for _, zone := range []string{"Local", "Mars/Olympus", "UTC+", "UTC++8", "GMT+24", "GMT-03:60", "UTC+053", "UTC+5:3", "UTC+01:00:00", "UTC+aa", "UTC+ 8", "UTC+2360"} {
 		t.Run(zone, func(t *testing.T) {
-			checkFormatTimeRunError(t, `0, "yyyy", `+strconv.Quote(zone), "invalid timezone")
+			checkFormatTimeRunError(t, `0, "yyyy", `+strconv.Quote(zone), strconv.Quote(zone))
 		})
 	}
 }
@@ -248,7 +256,7 @@ func checkFormatTimeRunError(t *testing.T, args, message string) {
 	}
 	m := s.Run(nil, closes(1, 2, 3), nil, 0, Env{})
 	var re *RunError
-	if !errors.As(m.Err, &re) || re.Bar != 2 || !strings.HasPrefix(re.Msg, "str.format_time: ") || !strings.Contains(re.Msg, message) {
+	if !errors.As(m.Err, &re) || re.Bar != 2 || !strings.Contains(re.Msg, "str.format_time") || !strings.Contains(re.Msg, message) {
 		t.Fatalf("error = %v, want RunError on bar 2 containing %q", m.Err, message)
 	}
 }
