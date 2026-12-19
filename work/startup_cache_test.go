@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -280,5 +281,92 @@ func TestStartupPreviewOnlyPausesBoundRuns(t *testing.T) {
 	a.refreshPreview(eth.share, eth.bars[len(eth.bars)-firstPageBars:], eth.symbol, eth.interval)
 	if run.resync || run.LastBarT != eth.bars[len(eth.bars)-1].T || a.autoTrade.LastBarT != last.T {
 		t.Fatalf("unexpected cursors on refresh: primary=%d background=%d resync=%v", a.autoTrade.LastBarT, run.LastBarT, run.resync)
+	}
+}
+
+// previewFeed shows cached bars, lets the test look, then gives the live
+// first page and stops.
+type previewFeed struct {
+	market.Feed
+	cached, live []market.Bar
+	during       func()
+	stop         context.CancelFunc
+}
+
+func (f previewFeed) InitialKlines(_ context.Context, _, _ string, _ int, preview func([]market.Bar)) ([]market.Bar, error) {
+	if preview != nil {
+		preview(slices.Clone(f.cached))
+		f.during()
+	}
+	return slices.Clone(f.live), nil
+}
+
+func (f previewFeed) Klines(context.Context, string, string, int64, int) ([]market.Bar, error) {
+	return slices.Clone(f.live), nil
+}
+
+func (f previewFeed) Stream(ctx context.Context, _, _ string, _ func(market.Bar, bool, int64)) error {
+	f.stop()
+	return ctx.Err()
+}
+
+// A replay carried to a timeframe the cache has shows none of the cached
+// bars past where it had got to, and cuts the live bars there once they
+// come, whether they carry on from the cached ones or not.
+func TestStartupPreviewKeepsCarriedReplayCut(t *testing.T) {
+	hours := fakeBars(1200, hourMs)
+	fours := bucketed(hours, 4*hourMs)
+	for name, cached := range map[string][]market.Bar{"overlapping": hours[:1190], "stale": hours[:850]} {
+		t.Run(name, func(t *testing.T) {
+			a := testApp()
+			a.open(a.symbol, "4h")
+			barsCome(a, fours)
+			k := len(fours) - 40
+			a.cutAt(k)
+			a.open(a.symbol, "1h")
+			at := fours[k+1].T
+			ctx, cancel := context.WithCancel(context.Background())
+			a.feed(ctx, a.share, previewFeed{cached: cached, live: hours[len(hours)-300:], stop: cancel, during: func() {
+				if n := len(a.bars); n > 0 && a.bars[n-1].T >= at {
+					t.Fatalf("the preview showed %d bars, to %d, past the replay's %d", n, a.bars[n-1].T, at)
+				}
+			}}, a.symbol, a.interval, false)
+			r := &a.replay
+			want := hours[indexAtT(t, hours, at-hourMs)]
+			if !r.active || r.restoring() || len(a.bars) == 0 || a.bars[len(a.bars)-1] != want {
+				t.Fatalf("replay active %v restoring %v, %d bars", r.active, r.restoring(), len(a.bars))
+			}
+		})
+	}
+}
+
+// So does one carried to a timeframe another chart is previewing.
+func TestStartupPreviewKeepsJoinedReplayCut(t *testing.T) {
+	hours := fakeBars(1200, hourMs)
+	fours := bucketed(hours, 4*hourMs)
+	for name, cached := range map[string][]market.Bar{"overlapping": hours[:1190], "stale": hours[:850]} {
+		t.Run(name, func(t *testing.T) {
+			a := testApp()
+			a.open(a.symbol, "4h")
+			barsCome(a, fours)
+			k := len(fours) - 40
+			a.cutAt(k)
+			at := fours[k+1].T
+			peer := newCell(a.cell.saved(), a.set.Chart)
+			peer.interval, peer.bars, peer.feedPage = "1h", slices.Clone(cached), &feedPage{bars: slices.Clone(cached)}
+			f := &sharedFeed{key: a.feedKey(a.symbol, "1h"), preview: true, cells: []*cell{peer}, stop: func() {}}
+			peer.share, a.feeds[f.key] = f, f
+			a.cells = append(a.cells, peer)
+			a.open(a.symbol, "1h")
+			if n := len(a.bars); a.share != f || n > 0 && a.bars[n-1].T >= at {
+				t.Fatalf("joined the preview with %d bars, past the replay's %d", n, at)
+			}
+			a.refreshPreview(f, hours[len(hours)-300:], a.symbol, "1h")
+			r := &a.replay
+			want := hours[indexAtT(t, hours, at-hourMs)]
+			if !r.active || r.restoring() || len(a.bars) == 0 || a.bars[len(a.bars)-1] != want {
+				t.Fatalf("replay active %v restoring %v, %d bars", r.active, r.restoring(), len(a.bars))
+			}
+		})
 	}
 }

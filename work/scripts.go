@@ -172,7 +172,13 @@ func (a *application) pineEnv() (pine.Env, string) {
 	ms := a.intervalMs()
 	n := len(a.bars)
 	closed := n > 0 && ms > 0 && time.Now().UnixMilli()+a.clock >= a.bars[n-1].T+ms
-	return a.indEnvFor(a.symbol, ms, closed)
+	env, key := a.indEnvFor(a.symbol, ms, closed)
+	if a.replay.active {
+		end := a.replayEndAt()
+		env.Security = a.replaySecurity(end)
+		key += fmt.Sprint(" replay ", end)
+	}
+	return env, key
 }
 
 // indEnvFor is what a script knows of sym's chart, and a key that changes
@@ -183,7 +189,7 @@ func (a *application) indEnvFor(sym string, ms int64, closed bool) (pine.Env, st
 	fg := onColor(bg)
 	env := pine.Env{Tick: a.tick(sym), Ticker: sym, IntervalMs: ms, Period: tvPeriod(ms), Loc: time.UTC,
 		ChartBG: pine.Pack(bg.R, bg.G, bg.B, bg.A), ChartFG: pine.Pack(fg.R, fg.G, fg.B, fg.A),
-		DayOf: midnights(time.UTC), LastClosed: closed}
+		DayOf: midnights(time.UTC), LastClosed: closed, Security: a.securityBars}
 	if in, ok := market.InstrumentOf(sym); ok {
 		env.DayOf, env.Loc = in.SessionStart, newYork
 		switch {
@@ -193,7 +199,7 @@ func (a *application) indEnvFor(sym string, ms int64, closed bool) (pine.Env, st
 			env.Loc = chicago
 		}
 	}
-	return env, fmt.Sprint(sym, ms, env.Tick, closed, uint32(env.ChartBG), uint32(env.ChartFG))
+	return env, fmt.Sprint(sym, ms, env.Tick, closed, uint32(env.ChartBG), uint32(env.ChartFG), a.secRev)
 }
 
 // tvPeriod is a bar size as TradingView's timeframe.period has it.

@@ -15,6 +15,7 @@ import (
 	"candle/internal/appdata"
 	"candle/lang"
 	"candle/market"
+	"candle/secret"
 	"candle/trading"
 )
 
@@ -58,7 +59,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "environment must be demo or real")
 		os.Exit(2)
 	}
-	configs, err := trading.LoadConfigs(*accounts)
+	configs, err := trading.LoadConfigs(*accounts, secret.System(filepath.Dir(filepath.Dir(*accounts))))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Could not load local accounts:", err)
 		os.Exit(1)

@@ -33,15 +33,13 @@ jobs:
         working-directory: work
         run: go vet ./...
 
-      - name: Unit & UI Tests (offline, macOS & Windows)
-        if: runner.os != 'Linux'
+      - name: Pango and fonts for the UI tests (Linux)
+        if: runner.os == 'Linux'
+        run: sh .github/scripts/linux-ui-deps.sh
+
+      - name: Unit & UI Tests (offline)
         working-directory: work
         run: go test -count=1 ./...
-
-      - name: Core Package Tests (Linux)
-        if: runner.os == 'Linux'
-        working-directory: work
-        run: go test -count=1 ./pine ./lang ./market ./signalbot ./cmd/pinecheck
 
       - name: Race Detector (core packages)
         if: runner.os != 'Windows'
@@ -59,10 +57,11 @@ jobs:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
 
-      - name: Build darwin/arm64, windows/amd64, candleshim, tools
+      - name: Build darwin/arm64, windows/amd64, linux/amd64, candleshim, tools
         run: |
           (cd work && GOOS=darwin GOARCH=arm64 go build -o /dev/null .)
           (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null .)
+          (cd work && GOOS=linux GOARCH=amd64 go build -o /dev/null .)
           (cd work && GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/candleshim)
           go build -o /dev/null tools/release.go
           go build -o /dev/null tools/licenses.go
@@ -84,6 +83,9 @@ jobs:
           - os: ubuntu-latest
             platform: windows/amd64
             name: pr-preview-windows-x64
+          - os: ubuntu-latest
+            platform: linux/amd64
+            name: pr-preview-linux-amd64
     steps:
       - uses: actions/checkout@v4
 

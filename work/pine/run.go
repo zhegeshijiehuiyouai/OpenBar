@@ -225,6 +225,11 @@ type Env struct {
 	Loc        *time.Location
 	DayOf      func(t int64) int64 // which trading day the bar opening at t is in
 	LastClosed bool                // whether the newest bar is complete
+	// Security gives request.security the bars of sym (as OpenBar names
+	// it) at tf (as Pine writes it) when the chart's cannot: another
+	// market's, or a shorter bar size's. ErrSecurityPending while they load;
+	// nil where there is no data source, as in pinecheck.
+	Security func(sym, tf string) ([]market.Bar, error)
 }
 
 // Machine runs a script on bars and holds what it worked out.
@@ -313,8 +318,10 @@ func (m *Machine) Bars() int { return m.n }
 
 // RunError is a problem met running a script, on a bar.
 type RunError struct {
-	Bar                   int
-	Msg                   string
+	Bar int
+	Msg string
+	// ArrayIndexOutOfBounds is an index past an array that more elements,
+	// as from more bars, could reach.
 	ArrayIndexOutOfBounds bool
 }
 
@@ -390,6 +397,9 @@ func (s *Script) Run(m *Machine, bars []market.Bar, inputs []float64, from int, 
 	}
 	if from == m.n && from > 0 {
 		from--
+	}
+	if from > 0 && m.secsChanged(env) {
+		from = 0
 	}
 	m.secFrom = from
 	m.generation++

@@ -1344,7 +1344,7 @@ func (a *application) legendSpans(k palette, i int) (title, spans []ui.Span) {
 		title = []ui.Span{
 			{Text: base, Style: mygostyle.Of(mygostyle.FontSize(14), mygostyle.FontWeight(600), mygostyle.TextColor(k.text))},
 			{Text: a.after(a.symbol), Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.TextColor(k.muted))},
-			{Text: "  ·  " + iv.name() + "  ·  " + venue(a.symbol) + map[bool]string{true: " · RTH"}[a.rth()], Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.TextColor(k.muted))}}
+			{Text: "  ·  " + iv.name() + "  ·  " + a.venue(a.symbol) + map[bool]string{true: " · RTH"}[a.rth()], Style: mygostyle.Of(mygostyle.FontSize(12), mygostyle.TextColor(k.muted))}}
 		if !market.IsListed(a.symbol) { // a pair reads as one name: BTC/USDT
 			title[1].Style = title[0].Style
 		}

@@ -47,6 +47,9 @@ jobs:
           - os: ubuntu-latest
             platform: windows/amd64
             slug: windows-amd64
+          - os: ubuntu-latest
+            platform: linux/amd64
+            slug: linux-amd64
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +59,10 @@ jobs:
         with:
           go-version-file: work/go.mod
           cache-dependency-path: work/go.sum
+
+      - name: Pango and fonts for the UI tests (Linux)
+        if: runner.os == 'Linux'
+        run: sh .github/scripts/linux-ui-deps.sh
 
       - name: Run offline tests
         working-directory: work
@@ -104,6 +111,11 @@ jobs:
           ls outputs/release/OpenBar-v*-macos-arm64.dmg
           ls outputs/release/OpenBar-v*-windows-x64.zip
           test -f outputs/release/OpenBar.exe
+          test -f outputs/release/update-linux-amd64.json
+          test -f outputs/release/install.sh
+          test -f outputs/release/PKGBUILD
+          ls outputs/release/OpenBar-v*-linux-amd64.deb
+          ls outputs/release/OpenBar-v*-linux-amd64.rpm
 
       - name: Upload concurrently and publish
         env:

@@ -85,6 +85,11 @@ type cell struct {
 	// The bar replay: the chart cut at a bar of the past and stepped on.
 	replay replayState
 
+	// The paper positions' tags as the last frame drew them, and the stop
+	// of one being dragged.
+	paperHits []paperHit
+	grab      paperGrab
+
 	// What waits for the bars: a range of the bottom bar's to fit, by
 	// key, and a time to go to (Unix ms, 0 for none).
 	pendingFit string
@@ -267,7 +272,8 @@ type sharedFeed struct {
 }
 
 // feedKey tells feeds apart: the market, the interval and, for a CME
-// future, whether in the regular hours only.
+// future, whether in the regular hours only; and Twelve Data's from the free
+// source's.
 func (a *application) feedKey(sym, iv string) string {
 	key := sym + " " + iv
 	if strings.HasPrefix(sym, "CME:") && a.set.FuturesRTH {
@@ -278,6 +284,9 @@ func (a *application) feedKey(sym, iv string) string {
 	}
 	if market.IsEastmoney(sym) && a.set.Unadjusted {
 		key += " raw"
+	}
+	if a.twelveServes(sym) {
+		key += " twelve"
 	}
 	return key
 }

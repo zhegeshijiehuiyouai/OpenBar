@@ -676,7 +676,7 @@ func drawBoxes(cv canvas, ind *indicator, s *series) {
 		if right {
 			x1 = r.X + r.W + 4
 		}
-		if b.Text == "" && (x1 < r.X-4 || x0 > r.X+r.W+4) {
+		if x1 < x0 { // extended away from the pane
 			continue
 		}
 		y0, y1 := cv.y(max(b.Top, b.Bottom)), cv.y(min(b.Top, b.Bottom))
@@ -684,15 +684,24 @@ func drawBoxes(cv canvas, ind *indicator, s *series) {
 			continue
 		}
 		box := ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+		lines := scriptText(p, b.Text, b.TextColor, b.TextSize)
+		// Text wider than the box runs past its edges, so it can be in sight
+		// when the box is not.
+		from, to := x0, x1
+		if lines.w > 0 {
+			tx := alignX(box, lines.w, b.HAlign, 4)
+			from, to = min(from, tx), max(to, tx+lines.w)
+		}
+		if pad := 4 + float32(min(b.BorderWidth, 10))/2; to < r.X-pad || from > r.X+r.W+pad {
+			continue
+		}
 		if bg, ok := toColor(b.Bg); ok {
 			p.Fill(box, bg, 0)
 		}
 		if bc, ok := toColor(b.Border); ok && b.BorderWidth > 0 {
 			strokeBox(p, box, float32(min(b.BorderWidth, 10)), bc, strokeStyle(b.BorderStyle))
 		}
-		if b.Text != "" {
-			textIn(p, scriptText(p, b.Text, b.TextColor, b.TextSize), box, b.HAlign, b.VAlign, 4, 4)
-		}
+		textIn(p, lines, box, b.HAlign, b.VAlign, 4, 4)
 	}
 }
 
@@ -731,16 +740,21 @@ func textIn(p *ui.Painter, lines scriptLines, box ui.Rect, halign, valign int, p
 	}
 	for _, sp := range lines.spans {
 		w, h := paintTextSize(p, 0, sp)
-		x := box.X + (box.W-w)/2
-		switch halign {
-		case pine.AlignLeft:
-			x = box.X + padX
-		case pine.AlignRight:
-			x = box.X + box.W - padX - w
-		}
-		p.RichText(x, y, 0, sp)
+		p.RichText(alignX(box, w, halign, padX), y, 0, sp)
 		y += h
 	}
+}
+
+// alignX is where a line w wide starts in box, aligned as the script says,
+// padX in from its edges.
+func alignX(box ui.Rect, w float32, halign int, padX float32) float32 {
+	switch halign {
+	case pine.AlignLeft:
+		return box.X + padX
+	case pine.AlignRight:
+		return box.X + box.W - padX - w
+	}
+	return box.X + (box.W-w)/2
 }
 
 // tableMargin, tablePadX and tablePadY are the room between a table and
@@ -978,7 +992,7 @@ func drawLabels(cv canvas, ind *indicator, s *series) {
 		if math.IsNaN(float64(y)) {
 			continue
 		}
-		drawLabel(p, lb, x, y, !cv.main)
+		drawLabel(p, cv.r, lb, x, y, !cv.main)
 	}
 }
 
@@ -997,7 +1011,8 @@ func labelColorOf(ind *indicator, lb pine.Label) pine.Label {
 	return lb
 }
 
-func drawLabel(p *ui.Painter, lb pine.Label, x, y float32, pane bool) {
+// drawLabel draws lb at x, y, unless all of it is to a side of r.
+func drawLabel(p *ui.Painter, r ui.Rect, lb pine.Label, x, y float32, pane bool) {
 	fs := labelFontSize(lb.Size)
 	fill, filled := toColor(lb.Color)
 	textCol, _ := toColor(lb.TextColor)
@@ -1006,6 +1021,14 @@ func drawLabel(p *ui.Painter, lb pine.Label, x, y float32, pane bool) {
 	w, th := paintTextSize(p, 0, sp)
 	bw, bh := w+fs, th+fs*0.6
 	const tip = 5
+	sz := shapeSizes[min(max(lb.Size, 0), len(shapeSizes)-1)]
+	if lb.Style == pine.ShapeCircle {
+		sz = 2*fs + 4
+	}
+	// A label reaches at most its box, its tip and its shape from its point.
+	if reach := bw + tip + sz; x+reach < r.X || x-reach > r.X+r.W {
+		return
+	}
 	var path ui.Path
 	box := func(cx, cy float32) {
 		if filled {
@@ -1046,10 +1069,6 @@ func drawLabel(p *ui.Painter, lb pine.Label, x, y float32, pane bool) {
 			label(p, x, y, sp, alignCenter)
 		}
 	default: // a shape at the point, the text above it
-		sz := shapeSizes[min(max(lb.Size, 0), len(shapeSizes)-1)]
-		if lb.Style == pine.ShapeCircle {
-			sz = 2*fs + 4
-		}
 		if filled {
 			drawShape(p, lb.Style, "", x, y, sz, fill, textCol, "")
 		}

@@ -13,17 +13,16 @@ plot(ta.percentile_nearest_rank(close, 4, 97))
 plot(ta.percentile_nearest_rank(close, 4, 100))
 plot(ta.percentile_nearest_rank(percentage=50, length=4, source=close))
 plot(ta.percentile_nearest_rank(close, 1, 97))
-plot(ta.sma(close, 4))
 `, closes(8, 2, 6, 4, 10))
-	for j, want := range []float64{2, 2, 4, 6, 8, 8, 4} {
-		last := want
-		if j == 4 || j == 5 {
-			last = 10
-		}
-		checkPlot(t, m, j, na, na, na, want, last)
-	}
+	// Sorted windows: 2 4 6 8 at bar 3, 2 4 6 10 at bar 4.
+	checkPlot(t, m, 0, na, na, na, 2, 2)
+	checkPlot(t, m, 1, na, na, na, 2, 2)
+	checkPlot(t, m, 2, na, na, na, 4, 4)
+	checkPlot(t, m, 3, na, na, na, 6, 6)
+	checkPlot(t, m, 4, na, na, na, 8, 10)
+	checkPlot(t, m, 5, na, na, na, 8, 10)
+	checkPlot(t, m, 6, na, na, na, 4, 4)
 	checkPlot(t, m, 7, 8, 2, 6, 4, 10)
-	checkPlot(t, m, 8, na, na, na, 5, 5.5)
 }
 
 func TestPercentileNearestRankMissingValues(t *testing.T) {

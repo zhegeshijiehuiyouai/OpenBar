@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,6 +93,7 @@ func TestPineErrorLegendParameterPreview(t *testing.T) {
 			lang.Set(locale)
 			defer lang.Set(before)
 			a, ind := pineErrorLegendApp(t, pineErrorLegendScript)
+			a.set.Chart.IndLegendInputs = true
 			tt := newTester(a, true)
 			defer tt.Close()
 			requirePineLegendState(t, a, tt, ind, true)
@@ -111,6 +113,9 @@ func TestPineErrorLegendParameterPreview(t *testing.T) {
 					t.Fatalf("Rows=%v, want %d", ind.Params[0], rows)
 				}
 				requirePineLegendState(t, a, tt, ind, rows == 17)
+				if title := fmt.Sprintf("Array preview %d", rows); !slices.Contains(tt.Texts(), title) {
+					t.Fatalf("legend title is not %q: %q", title, tt.Texts())
+				}
 				if !a.indDialog {
 					t.Fatal("preview unexpectedly closed settings")
 				}
@@ -212,7 +217,7 @@ func TestPineErrorLegendReadoutWidthAndOwner(t *testing.T) {
 	}
 	check(true, false)
 	wasFailed := true
-	for i, failed := range []bool{false, false, true, false} {
+	for i, failed := range []bool{false, false, true, true, false} {
 		last.C = last.O + float64(i+1)
 		if failed {
 			last.C = last.O - 1
@@ -221,8 +226,8 @@ func TestPineErrorLegendReadoutWidthAndOwner(t *testing.T) {
 		made := tt.Stats().Made
 		owner.dataRevision.Update(func(v uint64) uint64 { return v + 1 })
 		check(failed, wasFailed && !failed)
-		if !wasFailed && !failed && tt.Stats().Made != made {
-			t.Fatal("ordinary market update recreated legend elements")
+		if wasFailed == failed && tt.Stats().Made != made {
+			t.Fatalf("market update with failed=%v recreated legend elements", failed)
 		}
 		wasFailed = failed
 	}

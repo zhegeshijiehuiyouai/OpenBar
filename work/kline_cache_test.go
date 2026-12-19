@@ -98,8 +98,8 @@ func TestKlineCacheReusesPagesRefreshesTailAndHonorsDeletion(t *testing.T) {
 	if err != nil || len(got) != 1000 || got[len(got)-1].H != changed[len(changed)-1].H {
 		t.Fatalf("refreshed chart tail = %d bars, last high %v, %v", len(got), got[len(got)-1].H, err)
 	}
-	if tasks = rt.calls(); !reflect.DeepEqual(tasks, []int{2}) {
-		t.Fatalf("reopened chart downloaded %v; want a two-bar refresh", tasks)
+	if tasks = rt.calls(); !reflect.DeepEqual(tasks, []int{3}) {
+		t.Fatalf("reopened chart downloaded %v; want a three-bar refresh", tasks)
 	}
 
 	third := testApp()
@@ -109,7 +109,7 @@ func TestKlineCacheReusesPagesRefreshesTailAndHonorsDeletion(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, older) {
 		t.Fatalf("reopened older page = %d bars, %v", len(got), err)
 	}
-	if tasks = rt.calls(); !reflect.DeepEqual(tasks, []int{2}) {
+	if tasks = rt.calls(); !reflect.DeepEqual(tasks, []int{3}) {
 		t.Fatalf("cached history made requests %v; want only the latest refresh", tasks)
 	}
 
@@ -272,5 +272,62 @@ func TestKlineCacheMemoryHonorsReplacementAndPageOwnership(t *testing.T) {
 	}
 	if got, err := f.Klines(context.Background(), key.Symbol, key.Interval, end, 1000); err == nil || len(got) != 0 {
 		t.Fatalf("deleted cache reused memory: %d bars, %v", len(got), err)
+	}
+}
+
+// adjustedBars are bars as a feed gives them once it has adjusted its
+// history, as 前复权 does after a dividend.
+func adjustedBars(bars []market.Bar) []market.Bar {
+	out := slices.Clone(bars)
+	for i := range out {
+		out[i].O, out[i].H, out[i].L, out[i].C = out[i].O*0.9, out[i].H*0.9, out[i].L*0.9, out[i].C*0.9
+	}
+	return out
+}
+
+// A feed that has adjusted its history gives other prices for bars the
+// cache has: the cache drops them rather than serve them next to the new.
+func TestKlineCacheDropsRevisedHistory(t *testing.T) {
+	dir := t.TempDir()
+	bars := fakeBars(2500, 60_000)
+	rt := &klineCacheTransport{bars: bars}
+	a := testApp()
+	a.icons.dir = dir
+	a.bin.HTTP = &http.Client{Transport: rt}
+	ctx := context.Background()
+	if _, err := a.barFeed("BTCUSDT").Klines(ctx, "BTCUSDT", "1m", 0, 1000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.barFeed("BTCUSDT").Klines(ctx, "BTCUSDT", "1m", bars[1500].T-1, 1000); err != nil {
+		t.Fatal(err)
+	}
+	adjusted := adjustedBars(bars)
+	rt.mu.Lock()
+	rt.bars = adjusted
+	rt.mu.Unlock()
+	b := testApp()
+	b.icons.dir = dir
+	b.bin.HTTP = &http.Client{Transport: rt}
+	got, err := b.barFeed("BTCUSDT").Klines(ctx, "BTCUSDT", "1m", 0, 1000)
+	if err != nil || !reflect.DeepEqual(got, adjusted[1500:]) {
+		t.Fatalf("newest page after the adjustment: %d bars, %v", len(got), err)
+	}
+	older, err := b.barFeed("BTCUSDT").Klines(ctx, "BTCUSDT", "1m", adjusted[1500].T-1, 1000)
+	if err != nil || !reflect.DeepEqual(older, adjusted[500:1500]) {
+		t.Fatalf("older page after the adjustment: %d bars, %v", len(older), err)
+	}
+}
+
+// The chart previewing cached bars a feed has since adjusted shows the live
+// page alone once it comes, not the two spliced together.
+func TestStartupPreviewDropsRevisedHistory(t *testing.T) {
+	a := testApp()
+	bars := fakeBars(1000, 3_600_000)
+	a.bars, a.feedPage = slices.Clone(bars), &feedPage{bars: slices.Clone(bars)}
+	a.share.preview = true
+	live := adjustedBars(bars[len(bars)-firstPageBars:])
+	a.refreshPreview(a.share, live, a.symbol, a.interval)
+	if !reflect.DeepEqual(a.bars, live) {
+		t.Fatalf("chart has %d bars, from %d, after a %d bar adjusted page", len(a.bars), a.bars[0].T, len(live))
 	}
 }

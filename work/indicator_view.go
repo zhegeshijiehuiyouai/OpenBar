@@ -299,32 +299,28 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 				a.strategyLegendPill(t, k, id, kind, s.vm.Strategy)
 			}
 		}
-		failed := ui.NewMemoFunc(func() (failed bool) {
+		// Why the script stopped on the chart's data and inputs as they are
+		// now, or "": a tick or an input can stop it or start it again.
+		stopped := ui.NewMemo(func() (why string) {
 			if kind.script == nil || ind.Hidden || kind.broken != "" {
 				return
 			}
 			owner.dataRevision.Get()
 			a.on(owner, func() {
-				s := a.seriesFor(ind)
-				failed = s.vm != nil && s.vm.Err != nil
+				if s := a.seriesFor(ind); s.vm != nil && s.vm.Err != nil {
+					why = lang.F("运行出错：%s", s.vm.Err.Error())
+				}
 			})
 			return
-		}, nil)
+		})
 		switch {
 		case kind.broken != "":
 			fixedText(span(shorten(kind.broken, 48), 12, k.down, 0)).Style(mygostyle.Margin(0, 4, 0, 0))
 		case kind.script != nil && !ind.Hidden:
-			ui.Show(failed, func() {
-				ui.Dynamic(func() {
-					owner.dataRevision.Get()
-					a.on(owner, func() {
-						s := a.seriesFor(ind)
-						if s.vm != nil && s.vm.Err != nil {
-							why := lang.F("运行出错：%s", s.vm.Err.Error())
-							fixedText(span(shorten(why, 48), 12, k.down, 0)).Style(mygostyle.Margin(0, 4, 0, 0)).Tooltip(why)
-						}
-					})
-				})
+			ui.Dynamic(func() {
+				if why := stopped.Get(); why != "" {
+					fixedText(span(shorten(why, 48), 12, k.down, 0)).Style(mygostyle.Margin(0, 4, 0, 0)).Tooltip(why)
+				}
 			})
 		case kind.live != nil && !ind.Hidden:
 			cl := a.cell
@@ -360,83 +356,82 @@ func (a *application) legendRow(t *ui.Theme, k palette, ind *indicator, kind *in
 		if !st.IndLegendValues || ind.Hidden || kind.broken != "" || ind.NoStatusValues {
 			return
 		}
-		ui.Show(func() bool { return !failed.Get() }, func() {
-			a.on(owner, func() {
-				a.legendReadout(func(i int) []ui.Span {
-					s := a.seriesFor(ind)
-					if kind.key == "vpvr" {
-						var spans []ui.Span
-						_, _, _, showVA := vpvrParams(ind)
-						pocCol, vaCol := ind.color(kind, 1), ind.color(kind, 2)
-						var prof vpvrProfile
-						if from, to, ok := a.visibleSpan(); ok {
-							prof = a.vpvrProfile(ind, from, to)
-						}
-						if len(prof.Bins) > 0 {
-							spans = append(spans, span("POC "+a.valueTextPrec(kind, prof.POC, ind.precision(kind)), 12, pocCol, 0))
-							if showVA {
-								spans = append(spans,
-									span("  VAH "+a.valueTextPrec(kind, prof.VAH, ind.precision(kind)), 12, vaCol, 0),
-									span("  VAL "+a.valueTextPrec(kind, prof.VAL, ind.precision(kind)), 12, vaCol, 0),
-								)
-							}
-						} else {
-							spans = append(spans, span("POC —", 12, pocCol, 0))
-							if showVA {
-								spans = append(spans,
-									span("  VAH —", 12, vaCol, 0),
-									span("  VAL —", 12, vaCol, 0),
-								)
-							}
-						}
-						return spans
+		read := func(i int) []ui.Span {
+			s := a.seriesFor(ind)
+			if kind.key == "vpvr" {
+				var spans []ui.Span
+				_, _, _, showVA := vpvrParams(ind)
+				pocCol, vaCol := ind.color(kind, 1), ind.color(kind, 2)
+				var prof vpvrProfile
+				if from, to, ok := a.visibleSpan(); ok {
+					prof = a.vpvrProfile(ind, from, to)
+				}
+				if len(prof.Bins) > 0 {
+					spans = append(spans, span("POC "+a.valueTextPrec(kind, prof.POC, ind.precision(kind)), 12, pocCol, 0))
+					if showVA {
+						spans = append(spans,
+							span("  VAH "+a.valueTextPrec(kind, prof.VAH, ind.precision(kind)), 12, vaCol, 0),
+							span("  VAL "+a.valueTextPrec(kind, prof.VAL, ind.precision(kind)), 12, vaCol, 0),
+						)
 					}
-					var spans []ui.Span
-					// Skip na plots so SuperTrend's inactive 上升/下降趋势 (and the like)
-					// do not show as "—" beside the name; keep plot titles when the kind
-					// has more than one visible series.
-					named := 0
-					for j := range kind.plots {
-						if !plotNotIn(ind, kind, s, j, pine.DisplayStatusLine) {
-							named++
-						}
+				} else {
+					spans = append(spans, span("POC —", 12, pocCol, 0))
+					if showVA {
+						spans = append(spans,
+							span("  VAH —", 12, vaCol, 0),
+							span("  VAL —", 12, vaCol, 0),
+						)
 					}
-					for j, pl := range kind.plots {
-						if plotNotIn(ind, kind, s, j, pine.DisplayStatusLine) {
-							continue
-						}
-						off := ind.shift()
-						if kind.script != nil {
-							off = plotShift(s, j)
-						}
-						v := s.at(j, i-off)
-						if math.IsNaN(v) {
-							continue
-						}
-						text, col := a.valueTextPrec(kind, v, ind.precision(kind)), ind.color(kind, j)
-						switch {
-						case kind.script != nil:
-							col = t.TextMuted
-							if c, ok := plotColor(ind, kind, s, j, i-off); ok {
-								col = c.Alpha(1)
-							}
-						case pl.style != plotLine:
-							col = a.plotBarColor(ind, kind, j, s.out[j], i).Alpha(1)
-						}
-						if named > 1 {
-							text = lang.T(pl.name) + " " + text
-						}
-						if len(spans) > 0 {
-							text = "  " + text
-						}
-						spans = append(spans, span(text, 12, col, 0))
+				}
+				return spans
+			}
+			var spans []ui.Span
+			// Skip na plots so SuperTrend's inactive 上升/下降趋势 (and the like)
+			// do not show as "—" beside the name; keep plot titles when the kind
+			// has more than one visible series.
+			named := 0
+			for j := range kind.plots {
+				if !plotNotIn(ind, kind, s, j, pine.DisplayStatusLine) {
+					named++
+				}
+			}
+			for j, pl := range kind.plots {
+				if plotNotIn(ind, kind, s, j, pine.DisplayStatusLine) {
+					continue
+				}
+				off := ind.shift()
+				if kind.script != nil {
+					off = plotShift(s, j)
+				}
+				v := s.at(j, i-off)
+				if math.IsNaN(v) {
+					continue
+				}
+				text, col := a.valueTextPrec(kind, v, ind.precision(kind)), ind.color(kind, j)
+				switch {
+				case kind.script != nil:
+					col = t.TextMuted
+					if c, ok := plotColor(ind, kind, s, j, i-off); ok {
+						col = c.Alpha(1)
 					}
-					if ll, ok := kind.live.(liveLegend); ok {
-						spans = append(spans, ll.legend(a, k)...)
-					}
-					return spans
-				}).Style(mygostyle.Margin(0, 4))
-			})
+				case pl.style != plotLine:
+					col = a.plotBarColor(ind, kind, j, s.out[j], i).Alpha(1)
+				}
+				if named > 1 {
+					text = lang.T(pl.name) + " " + text
+				}
+				if len(spans) > 0 {
+					text = "  " + text
+				}
+				spans = append(spans, span(text, 12, col, 0))
+			}
+			if ll, ok := kind.live.(liveLegend); ok {
+				spans = append(spans, ll.legend(a, k)...)
+			}
+			return spans
+		}
+		ui.Show(func() bool { return stopped.Get() == "" }, func() {
+			a.on(owner, func() { a.legendReadout(read).Style(mygostyle.Margin(0, 4)) })
 		})
 	})
 	if drag {
@@ -1708,6 +1703,7 @@ func (a *application) customButtons(t *ui.Theme, k palette) {
 		ui.Button(lang.T("从剪贴板导入")).OnClick(func() {
 			a.importClipboard()
 		})
+		ui.Button(lang.T("从 URL / Gist 导入…")).OnClick(a.openScriptImport)
 		ui.Button(lang.T("打开文件夹")).OnClick(func() {
 			if dir := a.indicatorsDir(); dir != "" {
 				os.MkdirAll(dir, 0o755)

@@ -36,6 +36,7 @@ var (
 	_ Feed = (*TqSdk)(nil)
 	_ Feed = Oanda{}
 	_ Feed = Biquote{}
+	_ Feed = Exness{}
 )
 
 func get(ctx context.Context, c *http.Client, u string) ([]byte, error) {

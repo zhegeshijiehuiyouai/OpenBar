@@ -60,6 +60,7 @@ func (a *application) openSettings() {
 	a.before, a.editing, a.dialog = a.set.Chart, true, true
 	a.oandaBefore = a.set.Oanda
 	a.beforeTq = [2]string{a.set.TqUser, a.set.TqPass}
+	a.twelveBefore, a.twelveCheck = a.set.TwelveData, twelveCheck{}
 	a.beforeAPI, a.beforeAPIPort = a.set.LocalAPI, a.set.LocalAPIPort
 	a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 	a.klineCacheInput = strconv.Itoa(normalizedKlineCacheMB(a.set.KlineCacheMB))
@@ -116,6 +117,9 @@ func (a *application) closeSettings(keep bool) {
 			a.applyOanda()
 		}
 		a.syncLocalAPI()
+		if a.set.TwelveData != a.twelveBefore {
+			a.applyTwelve()
+		}
 		if [2]string{a.set.TqUser, a.set.TqPass} != a.beforeTq {
 			a.tq.SetLogin(a.set.TqUser, a.set.TqPass)
 			for _, cl := range a.allCells() { // their charts, failed for the account, load again
@@ -131,6 +135,7 @@ func (a *application) closeSettings(keep bool) {
 		a.set.Chart = a.before
 		a.set.Oanda = a.oandaBefore
 		a.set.TqUser, a.set.TqPass = a.beforeTq[0], a.beforeTq[1]
+		a.set.TwelveData = a.twelveBefore
 		a.set.LocalAPI, a.set.LocalAPIPort = a.beforeAPI, a.beforeAPIPort
 		a.apiPortInput = strconv.Itoa(localAPIPort(a.set.LocalAPIPort))
 		a.set.AutoTrade.SignalHook, a.set.AutoTrade.SignalWebhook, a.set.AutoTrade.SignalMessage = a.signalHookBefore, a.signalWebhookBefore, a.signalMessageBefore
@@ -571,6 +576,9 @@ func validateKlineCacheInput(input string) (int, bool) {
 	return limit, err == nil && limit >= 1 && limit <= maxKlineCacheMB
 }
 
+// dataPage is the 快期 account China's futures come with, from
+// Shinnytech's market data (天勤), the user's Twelve Data key and OANDA's
+// account.
 func (a *application) dataPage(t *ui.Theme, k palette) {
 	section(t, "国内期货")
 	sectionNote(t, "上期所、大商所、郑商所、中金所、广期所和上期能源的期货，行情来自信易科技（天勤），要一个免费的快期账号。搜 au、黄金、hj 都能找到主力连续，具体合约写 SHFE:au2606。")
@@ -587,6 +595,7 @@ func (a *application) dataPage(t *ui.Theme, k palette) {
 		ui.Text(lang.T("账号和密码原样存在这台电脑的 OpenBar 设置文件里，只用来登录天勤行情。")).Style(s.FontSize(12), s.TextColor(t.TextMuted))
 		ui.Link(lang.T("没有账号？到信易科技免费注册"), "https://www.shinnytech.com/register-intro/")
 	})
+	a.twelveSection(t, k)
 	a.oandaSettings(t, k)
 }
 

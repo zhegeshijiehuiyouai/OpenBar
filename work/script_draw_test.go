@@ -174,3 +174,32 @@ if barstate.islast
 		t.Fatal("arrow head was culled while it still reached into the chart")
 	}
 }
+
+func TestScriptBoxTextReachesIntoChart(t *testing.T) {
+	a := testApp()
+	sc, err := pine.Compile(`//@version=5
+indicator("Edge box text", overlay=true)
+if barstate.islast
+    box.new(bar_index, 60, bar_index, 40, border_color=color.new(color.black, 100), bgcolor=color.new(color.black, 100), text="WWWWWWWWWWWW", text_color=color.rgb(255,255,0))
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vm := sc.Run(nil, a.bars, nil, 0, pine.Env{})
+	if vm.Err != nil {
+		t.Fatal(vm.Err)
+	}
+	tt := ui.NewTester(func() {
+		ui.Box().Style(mygostyle.Width(100), mygostyle.Height(100)).Draw(func(p *ui.Painter, r ui.Rect) {
+			p.Clip(r, 0, func() {
+				cv := canvas{p: p, r: r, main: true, x: func(int) float32 { return r.X - 30 }, y: func(v float64) float32 { return r.Y + float32(v) }}
+				drawBoxes(cv, &indicator{}, &series{vm: vm})
+			})
+		})
+	}, 100, 100)
+	defer tt.Close()
+	tt.Frame()
+	if findColor(tt.Image(), 0, 40, 30, 60, color.RGBA{255, 255, 0, 255}) < 0 {
+		t.Fatal("text of a box left of the chart did not reach into it")
+	}
+}

@@ -96,14 +96,18 @@ func (m *Machine) array(id float64) []float64 {
 	return v
 }
 
-// index is i of an array of n elements, from the end when negative.
+// index is i of an array of n elements, from the end when negative from
+// v6 on; before v6 a negative i is out of range.
 func (m *Machine) index(i float64, n int, upto int) int {
 	k := int(i)
 	if k < 0 && m.s.Version >= 6 {
 		k += n
 	}
 	if math.IsNaN(i) || k < 0 || k >= upto {
-		panic(&RunError{Bar: m.i, Msg: lang.F("数组下标 %v 超出范围（数组有 %d 个元素）", i, n), ArrayIndexOutOfBounds: true})
+		// More elements fit any index but na, and a negative one before v6
+		// unless the array is empty, as for pop or last.
+		short := !math.IsNaN(i) && (i >= 0 || m.s.Version >= 6 || n == 0)
+		panic(&RunError{Bar: m.i, Msg: lang.F("数组下标 %v 超出范围（数组有 %d 个元素）", i, n), ArrayIndexOutOfBounds: short})
 	}
 	return k
 }
